@@ -136,14 +136,15 @@ check supply kru:code-reviewer "Review the signup diff." "code-reviewer-t.md"
 check allow kru:code-reviewer "Review the signup diff. report: /tmp/kru-review/p/code-reviewer-signup.md"
 
 # shadow scans log to the refusal log and let the dispatch through
-shadow_lines() { find "$sandbox/home" -name refusals.jsonl -exec grep -c '"shadow":true' {} + 2>/dev/null | awk -F: '{ n += $NF } END { print n + 0 }'; }
+# shadow_lines [scan] — every shadow line, or those whose reasons name one scan
+shadow_lines() { find "$sandbox/home" -name refusals.jsonl -exec cat {} + 2>/dev/null | grep '"shadow":true' | grep -c "${1:-}" ; }
 before=$(shadow_lines)
 # a brief asking for the return-pass line restates Block O
 check refuse $ui "Build the form. Return with a \`Return pass: <typecheck> · <tests>\` line." "Block O"
 check refuse $ui "Build the form. **Return:** files changed, tests added, your Return pass line." "Block O"
 after=$(shadow_lines)
 # a clean brief writes nothing
-check allow $ui "Build the form. The field is required."
+check allow $ui "Build the form per the build spec in plan/form/spec.md. The field is required."
 [ "$(shadow_lines)" -eq "$after" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); printf 'FAIL (clean): shadow line written\n'; }
 
 # grouping: a file under another seat's sheet directory logs a shadow line
@@ -152,11 +153,11 @@ printf 'ui         kru:react-ui-builder     ← `packages/ui` components\nroutes
 sheet_check() {
   local seat=$1 prompt=$2 want=$3 reason_needle=${4:-'grouping: "'}
   local b a input out rlog
-  b=$(shadow_lines)
+  b=$(shadow_lines 'grouping')
   input=$(jq -nc --arg s "$seat" --arg p "$prompt inbox.md" --arg c "$sandbox/sheet" \
     '{session_id:"test", cwd:$c, tool_input:{subagent_type:$s, prompt:$p, description:"t"}}')
   out=$(cd "$sandbox/cwd" && printf '%s' "$input" | env -u KRU_HOME -u KRU_PROJECT_STORE -u KRU_STORE_URL -u KRU_NO_GATE -u CLAUDE_PLUGIN_ROOT HOME="$sandbox/home" bash "$hook" "$root" 2>&1)
-  a=$(shadow_lines)
+  a=$(shadow_lines 'grouping')
   if [ "$a" -eq $((b + want)) ]; then pass=$((pass + 1)); else
     fail=$((fail + 1)); printf 'FAIL (grouping %s): %s -> %s on: %s\n  %s\n' "$want" "$b" "$a" "$prompt" "$out"; fi
   if [ "$want" -eq 1 ]; then
@@ -166,7 +167,7 @@ sheet_check() {
 }
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\` and wire \`apps/console/src/api/client.ts\`." 1
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`." 0
-sheet_check kru:react-router-builder "Mount it in \`apps/console/src/routes/home.tsx\`, importing \`packages/ui/card.tsx\`." 1
+sheet_check kru:react-router-builder "Wire the loader in \`apps/console/src/routes/home.tsx\` and add the \`tone\` prop to \`packages/ui/card.tsx\`." 1
 # a skill named on a sheet line owns no directory
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\` and the note in \`packages/emails/CLAUDE.md\`." 0
 sheet_check kru:code-reviewer "Review \`packages/ui/card.tsx\` and \`apps/console/src/api/client.ts\`. report: /tmp/kru-review/p/code-reviewer-x.md" 0
@@ -188,11 +189,60 @@ sheet_check kru:react-router-builder "Fix the loader in \`apps/console/src/route
 printf 'pages      kru:sveltekit-builder    ← `src/routes`\n' >> "$sandbox/sheet/.claude/CLAUDE.md"
 sheet_check kru:react-ui-builder "Style the card in \`packages/ui/card.tsx\`; mounted by \`src/routes/+page.svelte\`, leave it." 0
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\` and wire \`src/routes/+page.svelte\`." 1 'grouping: "src/routes/+page.svelte"'
-sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`; the pages under \`src/routes\` import it." 1 'grouping-mention:'
+# a bare sheet directory is a read or fence pointer, not an edit target
+sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`; the pages under \`src/routes\` use it." 0
 # a fence around a parallel builder's files names them so this seat stays out
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`. Another builder concurrently edits \`src/routes/+page.svelte\` — don't touch those." 0
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\` (a route builder is wiring \`src/routes/+page.svelte\` in parallel)." 0
 sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`; read \`src/db/store.ts\` as it calls into your lane; that file belongs to the data seat." 0
+# a look-back that says it reads only names every lane it reads
+sheet_check kru:react-ui-builder "Look-back, read-only: \`packages/ui/card.tsx\` and \`src/db/store.ts\`." 0
+# a fence in other words, and a path ending at closing punctuation
+sheet_check kru:react-ui-builder "Build the card in \`packages/ui/card.tsx\`. Out of lane: src/db/store.ts." 0
+
+# misfires from the refusal log, each a real refusal the gate had no business making
+check allow $ui "Draw a divider line 12px under the heading, per the build spec."
+check refuse $ui "The guard at line 12 drops the last page." '"line 12"'
+check allow kru:test-writer "Cover the guard. Add a \`Return pass:\` line."
+check allow $ui "Add or keep no work, tests or comments whose only purpose is keeping old behaviour."
+check allow $ui "Keep the test short and in the file's style; comments only where the case is unclear."
+check allow $ui "Keep the describe's intent comment true."
+# the hook's own appended paragraph, re-sent, is not the lead's text
+check allow $ui "Build the form per the build spec.
+
+kru hook — learnings channel: a durable, cross-project preference you hit mid-task (the user rejected X twice and chose Y), or what moving a library to a new major broke or needed (naming its kru skill), goes as one line to /x/inbox.md. Journaling, not derailing."
+# a look-back brief to a stack seat gets the report path
+check supply kru:react-ui-builder "Look-back over the card lane against the build spec; findings only." "kru-review"
+
+# new scans start in shadow: they log and let the dispatch through
+shadow_check() { # seat prompt scan
+  local b; b=$(shadow_lines "$3")
+  check allow "$1" "$2"
+  [ "$(shadow_lines "$3")" -eq $((b + 1)) ] && pass=$((pass + 1)) || { fail=$((fail + 1)); printf 'FAIL (shadow %s): %s\n' "$3" "$2"; }
+}
+shadow_check $ui "Build the card per the build spec. Use the official docs via context7, not training data." "official-sources"
+shadow_check $ui "Build the card per the build spec. The total sits in \`summary.ts ~139\`." "coordinates-approx"
+shadow_check $ui "Build the card per the build spec. Spinner or skeleton is your call." "open-call"
+shadow_check $ui "Build the card per the build spec. The fix is to clamp the index." "settled-fix"
+shadow_check kru:node-developer "Write the Zig helper; no seat owns zig here so take it." "no-seat"
+shadow_check $ui "Build the card with a tone prop." "no-design-pointer"
+
+# scans that read the repo's always-loaded files
+printf -- '- UI strings say what a fundraiser says, never what the database calls it.\n' >> "$sandbox/sheet/.claude/CLAUDE.md"
+sheet_shadow() { # seat prompt scan want
+  local b a input
+  b=$(shadow_lines "$3")
+  input=$(jq -nc --arg s "$1" --arg p "$2 inbox.md" --arg c "$sandbox/sheet" \
+    '{session_id:"test", cwd:$c, tool_input:{subagent_type:$s, prompt:$p, description:"t"}}')
+  (cd "$sandbox/cwd" && printf '%s' "$input" | env -u KRU_HOME -u KRU_PROJECT_STORE -u KRU_STORE_URL -u KRU_NO_GATE -u CLAUDE_PLUGIN_ROOT HOME="$sandbox/home" bash "$hook" "$root" >/dev/null 2>&1)
+  a=$(shadow_lines "$3")
+  [ "$a" -eq $((b + $4)) ] && pass=$((pass + 1)) || { fail=$((fail + 1)); printf 'FAIL (%s %s): %s\n' "$3" "$4" "$2"; }
+}
+sheet_shadow kru:react-router-builder "Fix the loader in \`apps/console/src/routes/home.tsx\`; it runs on react-router 8.3.0." version-pin 1
+sheet_shadow kru:react-router-builder "Fix the loader in \`apps/console/src/routes/home.tsx\` — it runs on 8.3.0." version-pin 0
+sheet_shadow kru:react-router-builder "In strings never use what the database calls it, say instead what each fundraiser says." paraphrase 1
+sheet_shadow kru:react-router-builder "Fix the loader so the donation total reads the settled amount from the order row." paraphrase 0
+
 # the gate stays out of unknown seats
 check allow general-purpose "Preserve existing comments in the file."
 

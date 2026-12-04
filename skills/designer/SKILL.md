@@ -19,4 +19,6 @@ A failure the person didn't cause and can't fix, and one they have a reason to r
 
 A canvas and its build spec hold the current decisions only: no superseded frames and no "changed from" wording; the history stays in the comments and the git log.
 
+A change asked for on one screen, in a brief or a comment, applies to every screen showing the same thing, at both widths and in each audience's view of it, without being asked again (`${CLAUDE_PLUGIN_ROOT}/references/designer-handoff.md` → *Revising from comments*).
+
 The mockups and asset exports the spec names must outlive the run. Mockups on a canvas live on it: hand over its link and do not export the frames. Asset exports (marks, icons, imagery) go outside this worktree or get published with the canvas link — a path inside it is gone once the run is archived. App source, builders, planners and PRs stay with the lead; if the task also asks you to build, load `kru:lead` before any build step.

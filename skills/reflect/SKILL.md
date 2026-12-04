@@ -47,7 +47,7 @@ What keeps the first phase affordable: **every seat runs in its own context**, s
 
 5. **Brief each seat.** The handoff contract's seven items are `lead` Step 3's and the report path is `gates.md`'s. Three things are this phase's own, and a seat that doesn't get them reads the wrong thing:
 
-   - **The lane, and only the lane** — the files assigned in step 3, against the official source the seat's own definition names. A finding outside its lane is one line in its report and is not pursued, because the seat that owns those files is already in the batch.
+   - **The lane, and only the lane** — the files assigned in step 3. The seat's own definition already pins its official source, so the brief names the lane and leaves the source rule to the prompt. A finding outside its lane is one line in its report and is not pursued, because the seat that owns those files is already in the batch.
    - **Read-only, stated.** A builder seat has write tools and a bias toward using them, so the brief names findings as the deliverable and the working tree as not to move.
    - **What the work was for.** A seat still re-derives intent from code that may have gotten it wrong, which catches *built wrong* and never *built the wrong thing*. Hand down the behaviors: the PR body on a PR target, `brief.md`'s `Done when` where the store has one, the commit messages otherwise. On `everything` with none of those, the intent is the seat's sheet line, and it rides by name like the rest of the sheet.
 

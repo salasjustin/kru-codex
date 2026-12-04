@@ -90,6 +90,7 @@ These rules are **always enforced**. Each links to a file with Incorrect/Correct
 
 - **Never decode preset codes or build preset URLs manually.** Use `npx shadcn@latest preset decode <code>`, `preset url <code>`, or `preset open <code>`. For project-aware preset detection, use `npx shadcn@latest preset resolve`.
 - **Apply preset codes directly with the CLI.** Use `npx shadcn@latest apply <code>` for existing projects, or `npx shadcn@latest init --preset <code>` when initializing.
+- **`init` reads the alias from the project root only.** It takes `compilerOptions.paths` from the root `tsconfig.json` (then `tsconfig.web.json`, `tsconfig.app.json` beside it) or `imports` in `package.json`; a web tsconfig in a subdirectory is never read. When the root tsconfig is server-only, add the web `paths` to it for the `init` run, then revert.
 
 ## Key Patterns
 

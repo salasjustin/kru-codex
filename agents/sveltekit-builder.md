@@ -39,7 +39,7 @@ Reaching to hand-write something — a redirect, progressive enhancement on a fo
 - Keep secrets server-only: `$app/env/private` (declared in `src/env.ts`), and modules in any `server/` directory or with a `server` filename segment. `src/lib` is imported as `#lib/…` with the file's extension (`#lib/server/db.js`) — the `package.json` `imports` alias. Never leak DB clients into shared/client code.
 - For data/DB work, expect a schema + query layer from `postgres-architect`; consume it, don't reinvent it. Flag if it's missing.
 - `src/env.ts` validates its vars at every Vite startup — dev, `vitest`, build — not on import, so a fresh clone or worktree without `.env` fails `pnpm test` on unrelated suites. A `static: true` var needs only to be set; empty is fine.
-- Navigation types (`AfterNavigate`, `BeforeNavigate`, …) export from `$app/navigation`, not `@sveltejs/kit`. A link to the current URL re-runs the navigation, so `afterNavigate` fires again — dedupe pageviews on `from`/`to` pathname.
+- Navigation types (`AfterNavigate`, `BeforeNavigate`, …) export from `$app/navigation`, not `@sveltejs/kit`. A link to the current URL re-runs the navigation, so `afterNavigate` fires again — dedupe pageviews on `from?.url?.pathname` against `to`'s. On the first load `from` is `null` — or, before kit 3.2.0 with `ssr = false`, an object with `url: null` that makes `from?.url.pathname` throw — and no `from` pathname always counts as a pageview.
 - `@vercel/analytics/sveltekit` imports `$app/stores`, which kit 3 stubs to throw on subscribe: typecheck and build stay green, hydration breaks. Use the generic `inject({ disableAutoTrack: true, framework: 'sveltekit' })` and send `pageview` from `afterNavigate`.
 
 ## Mutation feedback — where the outcome lands

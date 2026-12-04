@@ -39,6 +39,7 @@ prose in its seat.
 ## TypeScript / JavaScript — GritQL plugins (`biome.json` → `plugins`)
 | rule | pattern | backs |
 |---|---|---|
+| a server-only module reaches client code as types only | value `import … from` the module, the `import type` form excluded, `includes` on client paths (`style/noRestrictedImports` options name paths, import names and patterns, never the import kind) | framework builders' defaults; `postgres-architect`, `sqlite-architect`, `better-auth-specialist` |
 | no `sql.raw` over input | `` `sql.raw($x)` `` | `postgres-architect`, `sqlite-architect`; `drizzle` → queries |
 | no truthy coercion of a string flag | `` `z.coerce.boolean($x)` ``, `` `v.toBoolean()` `` | `zod`, `valibot` |
 | source never branches on the test environment or the deployment stage | `process.env.NODE_ENV` / `VERCEL_ENV` / `import.meta.env.MODE` compared to a stage literal (`'test'`, `'production'`, `'preview'`, `'development'`), `includes` excluding test globs | `code-reviewer` → *Test accommodation in source*, *Stage branching*; `testing` → *Principles* |

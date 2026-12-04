@@ -246,7 +246,9 @@ mark_is absent subfirst "a subagent call marked the session"
 check refuse Edit "" "$p" subfirst
 mark_is present subfirst "the lead's blocked call left no mark"
 # writing a mark prunes marks older than a week, and nothing else in the dir
-touch -d '8 days ago' "$home/.kru/lead-gate/stale" "$home/.kru/lead-gate/.keep"
+# BSD date takes -v, GNU date takes -d
+old=$(date -v-8d +%Y%m%d%H%M 2>/dev/null || date -d '8 days ago' +%Y%m%d%H%M)
+touch -t "$old" "$home/.kru/lead-gate/stale" "$home/.kru/lead-gate/.keep"
 touch "$home/.kru/lead-gate/fresh"
 check allow Edit "" "$tx/lead.jsonl" pruner
 mark_is absent stale "a mark older than a week was not pruned"

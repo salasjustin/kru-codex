@@ -7,6 +7,8 @@ Read `SKILL.md` first. The lock impact of DDL, index builds and enums are the `p
 
 Long-lived server → `node-postgres` or `postgres-js` over a pool. Serverless/edge with a per-request lifetime → the HTTP driver for that provider (`neon-http`), because a TCP pool that doesn't outlive the invocation is a connection leak, not a pool.
 
+`drizzle()` on a `postgres-js` client rewrites that client's own serializers: json (`114`) and jsonb (`3802`) become pass-through (`postgres-js/driver.js`, `construct()`). A raw query on `db.$client` sends `${JSON.stringify(v)}::jsonb`; a bare object throws `ERR_INVALID_ARG_TYPE`. postgres.js 4.x runs under 0.45.4 and types `connection.lock_timeout` as a number (ms).
+
 ## Transaction-mode poolers break prepared statements
 `postgres.js` uses prepared statements by default. Behind a pooler in **transaction** mode (Supabase's pooler, pgBouncer), a prepared statement's lifetime doesn't match the connection it was prepared on, and queries fail in ways that look intermittent:
 

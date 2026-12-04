@@ -60,6 +60,8 @@ A run reads only its sandbox: the repo and the kru store. An asset or file the r
 
 A brief tells the run that a background-task notice is not a stop: it reads the task's output and continues. To wait on a long step it polls a sentinel file the step writes at its end, and never matches processes with `pgrep -f`.
 
+Under an `approvalPolicy` that holds `Bash`, a file patched from a `python` or `sed` command waits on an approval like any other Bash call, and `Edit` and `Write` don't. A brief tells the run, and every builder it dispatches, to change files with `Edit` and `Write` only.
+
 ## The Kru checks run inside the sandbox
 
 Sky's runner tells every agent to run `/kru:reflect` and then `/kru:text-fix` through a nested `claude -p` from the repo root, fix what they find, and report the output of a check that couldn't run. The runner's instructions give the whole command; the agent runs it as printed. Its shape:
