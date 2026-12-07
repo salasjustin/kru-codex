@@ -12,26 +12,28 @@ sandbox=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$sandbox"' EXIT
 pass=0 fail=0
 report() {
-  if $2; then pass=$((pass + 1)); else
+  if [ "$2" = true ]; then pass=$((pass + 1)); else
     fail=$((fail + 1))
     printf 'FAIL: %s\n  %s\n' "$1" "$3"
   fi
 }
-check() { report "$1" "$( eval "$2" && echo true || echo false)" "${3:-}"; }
+# the body runs in its own subshell so an `exit 1` in it is a false, not an empty answer; report passes only on the literal true
+check() { report "$1" "$( (eval "$2") && echo true || echo false)" "${3:-}"; }
 
 out="$sandbox/out"
-fxb "$out" >/dev/null 2>&1
+fxb "$out" >/dev/null 2>&1; c=$?
+check "the build exits 0 and leaves a tree" '[ "$c" -eq 0 ] && [ -d "$out/skills" ] && [ -d "$out/agents" ]' "exit $c"
 check "the build passes its own check" 'fxb --check "$out" >/dev/null 2>&1'
 check "a build with no --target is still the Codex plugin, with no fx folders" '[ -f "$sandbox/codex-probe" ] || { bash "$build" "$sandbox/codex-probe" >/dev/null 2>&1; [ -f "$sandbox/codex-probe/.codex-plugin/plugin.json" ] && [ ! -e "$sandbox/codex-probe/kru" ] && [ ! -e "$sandbox/codex-probe/AGENTS.section.md" ]; }'
-cp -R "$out" "$sandbox/first"
-fxb "$out" >/dev/null 2>&1
-check "a rebuild is byte-identical" 'diff -r "$sandbox/first" "$out" >/dev/null'
+fxb "$sandbox/second" >/dev/null 2>&1; c=$?
+check "a second build into a fresh folder exits 0 and is byte-identical to the first" '[ "$c" -eq 0 ] && diff -r "$out" "$sandbox/second" >/dev/null' "exit $c: $(diff -rq "$out" "$sandbox/second" 2>&1 | head -3)"
 
 # skills: kru-<skill> folders under skills/, each named kru:<skill>, one quoted description line
 want=$(ls "$root/skills" | wc -l | tr -d ' ')
 check "every skill folder is built as kru-<skill>, and again in the support folder" '[ "$(ls "$out/skills" | wc -l | tr -d " ")" = "$want" ] && [ "$(ls "$out/kru/skills" | wc -l | tr -d " ")" = "$want" ] && for s in $(ls "$root/skills"); do [ -f "$out/skills/kru-$s/SKILL.md" ] && [ -f "$out/kru/skills/$s/SKILL.md" ] || exit 1; done'
 check "each skill is named kru:<skill> with a one-line quoted description fx reads as written" 'for s in $(ls "$root/skills"); do f="$out/skills/kru-$s/SKILL.md"; [ "$(sed -n 1p "$f")" = "---" ] && [ "$(sed -n 2p "$f")" = "name: kru:$s" ] && sed -n 3p "$f" | grep -Eq "^description: \".+\"$" && [ "$(sed -n 4p "$f")" = "---" ] || { echo "$s"; exit 1; }; done'
-check "no description holds a backslash escape or a control character fx would show or refuse" '! grep -h "^description: " "$out"/skills/*/SKILL.md | LC_ALL=C grep -q "[[:cntrl:]]"'
+bs=$(printf '\\')
+check "no description holds a backslash escape or a control character fx would show or refuse" 'd=$(for f in "$out"/skills/*/SKILL.md; do sed -n 3p "$f"; done) && [ "$(printf "%s\n" "$d" | grep -c .)" -eq "$want" ] && ! printf "%s\n" "$d" | grep -qF -- "$bs" && ! printf "%s\n" "$d" | LC_ALL=C grep -q "[[:cntrl:]]"'
 manual=$(grep -rl --include=SKILL.md '^disable-model-invocation: true' "$root/skills" | wc -l | tr -d ' ')
 check "exactly the manual-only skills say so in their description" '[ "$(grep -l "^description: \"Manual only: run it only when the user calls \$kru:" "$out"/skills/*/SKILL.md | wc -l | tr -d " ")" = "$manual" ] && grep -q "^description: \"Manual only: run it only when the user calls \$kru:reflect by name" "$out/skills/kru-reflect/SKILL.md" && ! grep -q "^description: \"Manual only" "$out/skills/kru-lead/SKILL.md"'
 check "no skill folder carries a Codex policy file" '[ -z "$(find "$out" -name openai.yaml)" ]'
@@ -66,7 +68,10 @@ build_lines=$(fxb "$sandbox/lines" 2>&1 | grep "effort '"; rm -rf "$sandbox/line
 check "the build prints the same effort adjustments as the Codex one" '[ "$build_lines" = "$(bash "$build" "$sandbox/lines" 2>&1 | grep "effort '\''"; rm -rf "$sandbox/lines")" ] && [ "$(printf "%s\n" "$build_lines" | grep -c .)" -ge 3 ]' "$build_lines"
 ro='["read_file","grep_files","glob_files","shell","web_fetch","web_search","skill","capability_search","mcp_select_tool","read_tool_result"]'
 check "a review-only seat gets a tool list with no write_file, edit_file or subagent, and a builder every tool but subagent and ask_user_question" 'for s in code-reviewer architecture-reviewer ux-auditor visual-reviewer accessibility-reviewer; do jq -e --argjson ro "$ro" ".tools == \$ro" "$out/agents/$s/profile.json" >/dev/null || { echo "$s"; exit 1; }; done; jq -e ".tools == [\"*\",\"!subagent\",\"!ask_user_question\"]" "$out/agents/react-ui-builder/profile.json" >/dev/null && jq -e ".tools == [\"*\",\"!subagent\",\"!ask_user_question\"]" "$out/agents/test-writer/profile.json" >/dev/null && ! jq -r ".tools[]" "$out/agents/code-reviewer/profile.json" | grep -qE "write_file|edit_file|subagent|install_skill"'
-check "the read-only seats are the ones the Codex build gives a read-only sandbox" '[ "$(grep -l "\"tools\": \[$" "$out"/agents/*/profile.json >/dev/null; for f in "$out"/agents/*/profile.json; do jq -e ".tools[0] == \"read_file\"" "$f" >/dev/null && basename "$(dirname "$f")"; done | sort | tr "\n" " ")" = "$(bash "$build" "$sandbox/codex-ro" >/dev/null 2>&1; grep -l "^sandbox_mode" "$sandbox"/codex-ro/roles/*.toml | xargs -n1 basename | sed "s/\.toml\$//" | sort | tr "\n" " ")" ]'
+fx_ro=$(for f in "$out"/agents/*/profile.json; do jq -e ".tools[0] == \"read_file\"" "$f" >/dev/null && basename "$(dirname "$f")"; done | sort | tr "\n" " ")
+bash "$build" "$sandbox/codex-ro" >/dev/null 2>&1
+codex_ro=$(grep -l "^sandbox_mode" "$sandbox"/codex-ro/roles/*.toml | xargs -n1 basename | sed "s/\.toml\$//" | sort | tr "\n" " ")
+check "the read-only seats are the ones the Codex build gives a read-only sandbox" '[ -n "$fx_ro" ] && case " $fx_ro" in *" code-reviewer "*) ;; *) false;; esac && [ "$fx_ro" = "$codex_ro" ]' "fx [$fx_ro] codex [$codex_ro]"
 check "a review-only seat is also told in its prompt not to write, since shell stays" 'grep -q "reports and does not edit: write no file" "$out/agents/code-reviewer/prompt.md" && ! grep -q "reports and does not edit: write no file" "$out/agents/react-ui-builder/prompt.md"'
 check "a prompt starts with the build mark and names a seat's own rules" 'for f in "$out"/agents/*/prompt.md; do [ "$(sed -n 1p "$f")" = "<!-- kru-codex-build -->" ] || exit 1; done; grep -q "adversarial code reviewer" "$out/agents/code-reviewer/prompt.md"'
 roster_rows=$(awk '/^## Model tiers$/ {on=1; next} on && /^## / {exit} on' "$out/kru/ROSTER.md" | grep '^| ' | grep -v '^| seat kind ')
@@ -137,13 +142,14 @@ mkdir -p "$home/.fx/skills/my-own" "$home/.fx/agents/mine"
 printf -- '---\nname: my-own\ndescription: "x"\n---\n' > "$home/.fx/skills/my-own/SKILL.md"
 printf '{"description": "mine"}\n' > "$home/.fx/agents/mine/profile.json"
 printf '# my rules\nkeep me\n' > "$home/.fx/AGENTS.md"
+nseats=$(ls "$root/agents" | wc -l | tr -d ' ')
 msg=$(fxb --install "$home" 2>&1)
 fxh="$home/.fx"
 check "install puts every skill under .fx/skills and every seat under .fx/agents" '[ "$(ls -d "$fxh"/skills/kru-* | wc -l | tr -d " ")" = "$want" ] && [ "$(ls "$fxh/agents" | wc -l | tr -d " ")" = "$(( $(ls "$root/agents" | wc -l) + 1 ))" ]'
 check "install leaves a skill and a profile it did not write alone" '[ -f "$fxh/skills/my-own/SKILL.md" ] && [ -f "$fxh/agents/mine/profile.json" ]'
 check "install puts the support files in .fx/kru and resolves the plugin root to that path" '[ -f "$fxh/kru/references/routing.md" ] && grep -q "$fxh/kru/references/routing.md" "$fxh/skills/kru-lead/SKILL.md" && ! grep -rq "<plugin-root>" "$fxh/skills" "$fxh/agents" "$fxh/AGENTS.md"'
 check "install adds the kru section to AGENTS.md and keeps the rest of the file" 'head -2 "$fxh/AGENTS.md" | grep -q "^# my rules$" && grep -q "^keep me$" "$fxh/AGENTS.md" && [ "$(grep -c "kru-codex-build:start" "$fxh/AGENTS.md")" = 1 ] && grep -q "$fxh/kru" "$fxh/AGENTS.md"'
-check "install names what it wrote" 'printf "%s" "$msg" | grep -q "installed kru .* for fx" && printf "%s" "$msg" | grep -q "profiles  41"' "$msg"
+check "install names what it wrote" 'printf "%s" "$msg" | grep -q "installed kru .* for fx" && printf "%s" "$msg" | grep -qE "profiles  $nseats( |\$)"' "$msg"
 check "install leaves no staging folder behind" '[ ! -e "$fxh/.kru-stage" ] && [ -z "$(ls -A "$fxh" | grep -v "^\(skills\|agents\|kru\|AGENTS.md\)$")" ]' "$(ls -A "$fxh")"
 cp -R "$fxh" "$sandbox/home-first"
 fxb --install "$home" >/dev/null 2>&1

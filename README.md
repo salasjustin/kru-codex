@@ -73,7 +73,7 @@ bash scripts/build-codex.sh --target fx --install ~
 You need bash and Python 3.11 or later. `--install <home>` writes under `<home>/.fx`, the folder fx reads when `FX_HOME` is not set, and touches nothing else:
 
 - `skills/kru-<skill>/`: the 119 skills, named `kru:<skill>` and called as `$kru:<skill>`. Start with `$kru:lead`.
-- `agents/<seat>/`: the 41 seats as agent profiles (`profile.json` and `prompt.md`), which the lead starts with fx's `subagent` tool and `profile` set to the seat's name. A seat's model and effort are the Codex build's, and the review seats get a tool list with no way to write files.
+- `agents/<seat>/`: the 41 seats as agent profiles (`profile.json` and `prompt.md`), which the lead starts with fx's `subagent` tool and `profile` set to the seat's name. A seat's model and effort are the Codex build's, and the review seats get a tool list with no file-edit tool, though they keep `shell`.
 - `kru/`: the files the skills point at (`references/`, `ROSTER.md`, the other root documents).
 - a kru section in `AGENTS.md`, between two marker lines. The install replaces that section and leaves the rest of your file as it is.
 
