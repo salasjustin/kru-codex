@@ -195,3 +195,99 @@ The scripts then run unchanged on a transcript that has what they scan for. A sk
 - **Hook messages (known gap).** The adapter passes hook stdout and stderr through as the scripts write them, so the `SessionStart` context and the block reasons the model reads still use Claude Code terms: `Read`, `Grep` and `Glob` as tool names, `kru:lead` and `kru:designer` as skills to invoke, and `/kru:` commands. A Codex model has to map them to `$kru:lead` and its own tools. Nothing checks this output.
 
 `--check` scans skills, references, the root documents, the role files and the manifests for `CLAUDE_PLUGIN_ROOT` and tool names. `hooks/` and `scripts/` are programs run as they are, and `agents/` is data they read, so they are not scanned for those two; the model-name check covers the whole tree.
+
+## The fx build
+
+`scripts/build-codex.sh --target fx` builds the same skills and seats for [fx](https://github.com/vercel-labs/fx), Vercel Labs' coding agent, which Sky runs as its third runtime. It is the same script and the same tables (`MODEL_TABLE`, `MODEL_EFFORTS`, the rewrite rules), so a seat or skill added upstream reaches both targets after one merge and a rebuild, and a seat with no place in `MODEL_TABLE` fails both builds. Source lines are in fx at tag `v0.0.18`, the version Sky pins, under `src/`. Unlike the Codex build, this one has been run against the real binary: see *What was run* below.
+
+```
+scripts/build-codex.sh --target fx <out-dir>       build the fx tree
+scripts/build-codex.sh --target fx --install <home> skills into <home>/.fx/skills, seats into <home>/.fx/agents,
+                                                   support files into <home>/.fx/kru, rules into <home>/.fx/AGENTS.md
+scripts/build-codex.sh --target fx --check <dir>   the checks verify runs on an fx build
+scripts/build-codex.sh --target fx --verify        build into a temp dir, check it, remove it
+```
+
+fx loads no plugin. It reads skills from folders, agent profiles from folders and instructions from `AGENTS.md`, so the build writes those and nothing else: no manifest, no `hooks/hooks.json`, no role files.
+
+### Layout
+
+| kru path | fx path | why |
+|---|---|---|
+| `skills/<name>/` | `<home>/.fx/skills/kru-<name>/`, and again in `<home>/.fx/kru/skills/<name>/` | fx's global root `~/.fx/skills` is scanned one folder deep, each folder holding a `SKILL.md` (`builtins/skills.zig:19-34`, `core/skills/skill_runtime.zig` `appendSkillsFromDir`). The model sees the frontmatter `name`, here `kru:<name>`; the folder name is only the fallback when there is no frontmatter. The second copy is the one the skills' own paths (`skills/brief/SKILL.md`, `<root>/skills/...`) resolve in; fx does not scan it. |
+| `agents/<seat>.md` | `<home>/.fx/agents/<seat>/profile.json` and `prompt.md` | A profile is a folder with those two files, found in `~/.fx/agents` first, then the repository's `.fx/agents` (`core/profiles/profiles.zig:1-12`). `prompt.md` is added to fx's own system prompt (`prompt: "append"`, `profiles.zig` `systemPrompt`). |
+| `agents/<seat>.md` | `<home>/.fx/kru/agents/<seat>.md`, cut to `name`, `description` and `tools` | Skills refer to `agents/<seat>.md`. Not read by fx. |
+| `references/`, `ROSTER.md`, `SOURCES.md`, `TRACKER.md`, `PREFERENCES.md`, `scripts/kru-store.sh`, `scripts/kru-merge-lines.sh`, `scripts/asset/`, `hooks/*.sh`, `LICENSE`, `NOTICE`, `VERSION` | `<home>/.fx/kru/` | What the skills point at. The hook scripts are there so the paths resolve; nothing runs them. |
+| the hook rules | the kru section of `<home>/.fx/AGENTS.md`, between `<!-- kru-codex-build:start -->` and `<!-- kru-codex-build:end -->` | fx follows `~/.fx/AGENTS.md` (`README.md:85`). The install replaces the section, appends it when it is not there and leaves the rest of the file. |
+
+`<home>` is the folder fx treats as home: fx's folder is `$FX_HOME`, or `~/.fx` when that is unset (`main.zig`, the `FX_HOME` handling). Sky's fx run starts `fx acp` with the run's own environment (`runner.mjs`, `runFxSession`), so with no `FX_HOME` the folder is `$HOME/.fx` and the install's `<home>` is `$HOME`.
+
+### Skills
+
+A skill's frontmatter is cut to `name: kru:<name>` and `description: "<text>"`. fx reads a quoted value as written, with no escape processing, and takes a control byte as an invalid skill (`core/skills/skill_contract.zig` `parseRecognizedValue`, `invalidTextCause`), so the description is one line inside plain double quotes, not a JSON string. A name is anything without a `/` or `\` up to 256 bytes (`invalidSkillNameCause`, `validateManagedSkillName`), so the `kru:` prefix is a valid name.
+
+A skill is called with `$kru:<name>` in a message. fx matches the mention against each skill's name, longest first, and the name ends at the first character that is not a letter, digit, `_` or `-` (`skill_runtime.zig` `collectExplicitSkillSelections`, `matchesSigilSkillAt`, `isSkillNameContinuation`). That is the form the Codex build already writes, so `/kru:<skill>` becomes `$kru:<skill>` in both.
+
+**Manual-only skills.** fx reads no `disable-model-invocation` and has no per-skill policy file, so a manual-only skill cannot be kept off the model's own initiative. The build says so in the skill's description, which the model reads in its skill list: `Manual only: run it only when the user calls $kru:<name> by name, never on your own.` That is an instruction the model may not follow, not a switch.
+
+**`reflect` and `text-fix`** start a nested `claude -p`, and an fx session has no Claude login. Their body is replaced with a notice to say so and stop, as on Codex.
+
+### Rewrite rules
+
+The same pass as the Codex build, with fx's names. fx's tools are `glob_files`, `grep_files`, `read_file`, `write_file`, `edit_file`, `web_fetch`, `web_search`, `shell`, `install_skill`, `subagent`, `ask_user_question` and `read_tool_result`, with `skill`, `capability_search` and `mcp_select_tool` behind `toolbox` (`core/config/tool_placement.zig`, `core/tooling/toolbox.zig:32`).
+
+| Claude Code | fx |
+|---|---|
+| `Agent`, `SendMessage`, `TaskOutput`, `TaskStop` | `subagent` (below) |
+| `Bash` | `shell` |
+| `Read`, `Grep`, `Glob` | `read_file`, `grep_files`, `glob_files` |
+| `Edit`, `Write` | `edit_file`, `write_file` |
+| `WebFetch`, `WebSearch` | `web_fetch`, `web_search` |
+| `AskUserQuestion`, `Skill`, `ToolSearch` | `ask_user_question`, `skill`, `capability_search` |
+| `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite` | "a written worklist": fx has no worklist tool |
+| `subagent_type` | `profile` |
+| `/kru:<skill>` | `$kru:<skill>` |
+| `${CLAUDE_PLUGIN_ROOT}` | `<home>/.fx/kru` once installed, `<plugin-root>` in a plain build |
+| a Claude model id or name | as in the Codex build |
+
+`--check` fails on any of these names left in what the model reads, as on Codex.
+
+### Delegation
+
+One tool, `subagent`, does what `spawn_agent`, `send_input`, `wait_agent` and `close_agent` do on Codex (`builtins/tools.zig:188-204`). Its `action` is `message`, `wait`, `status`, `stop` or `close`. `message` starts the subagent named by `agent` (a lowercase name the caller picks) or sends it a message, and takes `message` (the task), `instructions`, `report`, `model`, `effort` and `profile`; `profile` names the seat for a new subagent. A report arrives on its own when the subagent's work ends. Dispatch wording in the skills is rewritten to the tool name, and the AGENTS.md section says how a seat is started: `action` `message`, `profile` the seat's name.
+
+### Seats
+
+A profile's keys are `description` (required), `model`, `effort`, `permission_mode`, `tools`, `mcp_servers` and `prompt` (`append` or `replace`), and a name is lowercase letters, digits, `-` or `_` up to 64 (`profiles.zig:168`, `:197`). The build writes `description`, `model`, `effort`, `tools` and `prompt`.
+
+- **Model and effort.** The model is the one `MODEL_TABLE` gives the seat's kind. `effort` is a string fx accepts when it is letters, digits, `-`, `_` or `.`, or `auto` (`core/shared/types.zig:3002-3070`), so fx itself rejects nothing that matters here; what rejects an effort is the model behind the gateway. The build therefore rounds against `MODEL_EFFORTS` exactly as the Codex build does, and prints the same lines.
+- **`permission_mode`** is `ask`, `auto` or `full-access` (`types.zig:2952-2975`). None of them is read-only, and a repository's own profile cannot set one (`profiles.zig:224-229`), so the build sets none: a seat runs under the mode of the session that started it, which in Sky is `--ask`.
+- **Tools.** `tools` decides the seat's tools; `*` is every tool and `!name` removes one (`profiles.zig:253-298`). A builder is `["*", "!subagent", "!ask_user_question"]`: a seat never dispatches and has no user to ask. The five seats the Codex build gives a read-only sandbox (`code-reviewer`, `architecture-reviewer`, `ux-auditor`, `visual-reviewer`, `accessibility-reviewer`) get `read_file`, `grep_files`, `glob_files`, `shell`, `web_fetch`, `web_search`, `skill`, `capability_search`, `mcp_select_tool` and `read_tool_result`: no `write_file`, `edit_file`, `install_skill` or `subagent`. `shell` stays because a reviewer runs the tests, so this is not a sandbox: the seat's prompt adds that it writes no file and runs no command that changes one.
+- **MCP.** `mcp_servers` is left out, so a seat has its parent's servers (`profiles.zig` `allowsMcpServer`).
+- **Tool names a seat's own `tools:` line carries** (`Read`, `mcp__chrome-devtools__*`) do not carry over, as on Codex.
+
+### Hooks
+
+fx has four lifecycle points, `PreToolUse`, `Stop`, `PostTurnEnd` and `AttentionRequired` (`core/hooks/definitions.zig:3-60`). Handlers register through `Runtime.registerPreToolUse` and the matching calls (`core/hooks/runtime.zig:67-125`), and the only callers outside the tests are fx's built-in providers (`builtins/hooks.zig`, a terminal-multiplexer status report) and the embedding API, whose `hooks` option is read-only: it observes model calls, tools and approvals (`CHANGELOG.md`, the libfx hooks entry). No settings file, flag or environment variable adds a hook command, so none of kru's can run. Every one is therefore missing on fx:
+
+| kru hook | what it did | on fx |
+|---|---|---|
+| `lead-first`, `require-lead` | block the first tool call until `kru:lead` or `kru:designer` is loaded | not enforced; the AGENTS.md section says to load it first |
+| `check-handoff` | refuse a seat brief that carries a line number, a restated rule or a hedge | not enforced; the section names the handoff contract in the lead skill |
+| `brainstorm-guard` | refuse writes from a brainstorm until the user unlocks | not enforced; the section says to write nothing until the unlock |
+| `log-dispatch`, `log-return`, `nudge-audit` | keep the dispatch ledger and have `dispatch-auditor` audit it at the end of a turn | missing; `dispatch-auditor` still exists as a profile, and nothing starts it |
+| `store-sync` | clone, restore and push the store | missing |
+| `setup-nudge` | remind a repo with no sheet to run setup | missing |
+| `check-task-tools` | warn when Claude Code's task tools are off | not needed |
+
+### What was run
+
+fx v0.0.18 (`fx-linux-x86_64.tar.gz`, checked against its `.sha256`) was run with `HOME` set to an install of this build, with no gateway key in its environment. fx has no command that lists skills or profiles; two things do it without a model call: the interactive `/skills` command, which prints `Skills 119` and each `kru:<name>` as `fx · Global`, and `fx --profile <name>`, which names every profile it found when the name is wrong. All 41 seat profiles start (`fx --profile <seat>` reaches the sign-in screen with no profile error). Not run: a model turn, so nothing here shows a seat's prompt or tool list working, `$kru:<skill>` being picked from a message, or `subagent` starting a seat with `profile`; those rest on the source lines above.
+
+### What does not carry over
+
+- Every hook, as above.
+- A way to keep a manual-only skill off the model's own initiative.
+- A read-only mode for the review seats: a tool list that leaves out the writing tools, with `shell` still there.
+- A worklist tool: the skills' worklist wording is a written list.
+- A per-seat tool list from the seat's own `tools:` line, as on Codex.
