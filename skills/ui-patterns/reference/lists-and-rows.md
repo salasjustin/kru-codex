@@ -164,6 +164,14 @@ The focus ring moves to the card, since the link's own box is just the title.
 **Why:** grouping and spacing already do the job. Each line is another edge to parse, and equal lines flatten a hierarchy the spacing had already ranked.
 **Applies when:** always. A tab strip's joins and a table's row rules have a reason of their own. A design system that settles dividers in writing wins.
 
+## A page that lists a collection leads with it; adding opens from one action
+
+**Trigger:** a page whose subject is a collection (members, keys, addresses, projects) and which also lets the person add to it.
+**Pattern:** the collection is what the page shows first. Adding is one Add action directly beneath the list, ahead of any pager, and it opens the add step in a dialog; the form is on screen only while the person is adding. An empty collection still leads: its empty state is the page's content, and the one Add action moves into it.
+**Default it corrects:** the add form drawn open on the page, in front of or beside the list, so the page opens on a task most visits never start.
+**Why:** a page shows what it is for, and a secondary task answers a need only some visits have. An open form spends the first screen and the first tab stops on that task, pushes the list down, and gives a short list and a long one two different pages. One action costs the other visits a single control and shows the form at the moment of use.
+**Applies when:** the collection is the page's subject, including a step where the person picks one of the saved items (saved addresses at checkout). A page whose only job is the form (sign-up, a payment form) shows it, and so does a step with an empty collection that cannot continue without one: the form is the empty state there. When one field is the whole item (a tag, a domain, an email address), that field and its Add button may stay inline after the list, since the form is no bigger than the action. What the dialog asks is `forms-and-mutations.md` → *An add step asks only what the item can't exist without*.
+
 ## A box is a plain panel
 
 **Trigger:** a panel, card, callout or note, and any reading text — terms, policy, a long explanation.

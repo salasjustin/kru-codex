@@ -218,6 +218,14 @@ The held state is `aria-disabled` and the handler ignores the press. `disabled` 
 **Why:** the person is finishing one errand; one obvious press answers "what now".
 **Applies when:** the buttons answer one question. A panel with two independent tasks is two panels. A design system that settles button rank in writing wins.
 
+## An add step asks only what the item can't exist without
+
+**Trigger:** an add, create or invite step — a dialog or a form — for a new item, with settings the item will carry (access level, notifications, visibility, a toggle).
+**Pattern:** for each field, ask whether the item can exist and work without it, and whether it can be edited once the item exists. Leave out every optional attribute that can be edited afterwards; the new item starts at the safe default (least access, off, none), and the person changes it from the item. A value the system generates (a key, a secret) is never asked: it is shown on the item, except a secret stored only as a hash (an API key's secret half), which is shown once, when the item is created.
+**Default it corrects:** an add step that carries every attribute of the item, settings included, often pre-set to the permissive value.
+**Why:** each extra field is a decision the person makes before they have the item in front of them, and a permissive pre-set grants it to anyone who submits without reading. Left out, the step is short and the item can't be created more open than the person meant. (One illustration: an invite asks for the email only, and the permission switch lives on the person's row once they have joined.)
+**Applies when:** a value that can't change after creation stays in the step, and so does one whose safe default would leave the item unusable. Plain data the item is made of (an address's lines) is the item itself, not a setting. Creating an account is a sign-up, not an add. The step's own disclosure of rare fields is `ux-principles` → *Advanced and rare options stay hidden until asked for*; this entry removes settings from the step, that one collapses fields inside it. Where the step opens from is `lists-and-rows.md` → *A page that lists a collection leads with it*.
+
 ## A control inside a labelled group is named for what it asks
 
 **Trigger:** a select, radio set or input inside a `<fieldset>` or `role="group"` whose legend already names the subject — a *Program* group holding the program picker.
