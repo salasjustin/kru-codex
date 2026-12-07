@@ -208,7 +208,7 @@ scripts/build-codex.sh --target fx --check <dir>   the checks verify runs on an 
 scripts/build-codex.sh --target fx --verify        build into a temp dir, check it, remove it
 ```
 
-fx loads no plugin. It reads skills from folders, agent profiles from folders and instructions from `AGENTS.md`, so the build writes those and nothing else: no manifest, no `hooks/hooks.json`, no role files.
+fx loads no plugin. It reads skills from folders, agent profiles from folders and instructions from `AGENTS.md`, so the build writes those.
 
 ### Layout
 

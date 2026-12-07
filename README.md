@@ -90,7 +90,7 @@ refresh: |
   bash "$HOME/.sky/kru-codex/scripts/build-codex.sh" --target fx --install "$HOME"
 ```
 
-For an environment that already exists, save the three script lines as `refresh.sh` (unindented, without the `refresh: |` line) and run `sky env set-refresh <env> @refresh.sh`. Then `sky env set-runtime <env> fx` runs it on fx. There is no secret to set: fx finds the skills and profiles on its own, and nothing is enabled in a config. An environment that runs both Codex and fx can carry both install lines in one refresh.
+For an environment that already exists, save the three script lines as `refresh.sh` (unindented, without the `refresh: |` line) and run `sky env set-refresh <env> @refresh.sh`. Then `sky env set-runtime <env> fx` runs it on fx. fx finds the skills and profiles on its own. An environment that runs both Codex and fx can carry both install lines in one refresh.
 
 That `$HOME` here is the one the refresh and the run share is read from Sky's source, not tried in a Sky run.
 
