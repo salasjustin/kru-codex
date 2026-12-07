@@ -858,13 +858,20 @@ def fx_owned_profile(d):
     f = d / "prompt.md"
     return f.is_file() and f.read_text(encoding="utf-8").startswith(FX_MARK + "\n")
 
-def put_agents_section(path, section):
-    """the section between its two marker lines in an AGENTS.md: replaced when there, else appended;
-    everything else in the file stays as it is."""
+def agents_markers(path):
+    """(start, end) offsets of kru's section markers in an AGENTS.md, (-1, -1) when it has none; dies on
+    a lone marker or an end before its start."""
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     start, end = text.find(FX_AGENTS_START), text.find(FX_AGENTS_END)
     if (start < 0) != (end < 0) or (start >= 0 and end < start):
         die(f"{path}: kru's section markers are not a start line followed by an end line; fix or remove them")
+    return start, end
+
+def put_agents_section(path, section):
+    """the section between its two marker lines in an AGENTS.md: replaced when there, else appended;
+    everything else in the file stays as it is."""
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    start, end = agents_markers(path)
     if start >= 0:
         text = text[:start] + section.rstrip("\n") + text[end + len(FX_AGENTS_END):]
     else:
@@ -882,6 +889,7 @@ def install_fx(home):
               if (skills / f"{FX_SKILL_PREFIX}-{p.name}").exists() and not fx_owned_skill(skills / f"{FX_SKILL_PREFIX}-{p.name}")]
     if taken:
         die("these exist and are not ones this script wrote; move them aside:\n" + "\n".join(f"  {t}" for t in taken))
+    agents_markers(fxh / "AGENTS.md")
     claim(root)
     stage = fxh / ".kru-stage"
     claim(stage)

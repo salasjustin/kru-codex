@@ -172,6 +172,7 @@ check "a refused install writes nothing" 'diff -r "$sandbox/ihome-before" "$ihom
 bhome="$sandbox/bhome"; mkdir -p "$bhome/.fx"; printf 'a\n<!-- kru-codex-build:end -->\nb\n' > "$bhome/.fx/AGENTS.md"
 msg=$(fxb --install "$bhome" 2>&1); c=$?
 check "an AGENTS.md with a lone end marker stops the install with a message" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "section markers are not a start line followed by an end line"' "exit $c [$msg]"
+check "that refusal comes before any write: no skills, profiles or support folder, and the file as it was" '[ ! -e "$bhome/.fx/skills" ] && [ ! -e "$bhome/.fx/agents" ] && [ ! -e "$bhome/.fx/kru" ] && [ ! -e "$bhome/.fx/.kru-stage" ] && [ "$(cat "$bhome/.fx/AGENTS.md")" = "$(printf "a\n<!-- kru-codex-build:end -->\nb")" ]' "$(ls -A "$bhome/.fx")"
 
 # exit codes: 64 for a bad --target, usage names the fx flags
 bash "$build" --target nope "$sandbox/t" >/dev/null 2>&1; c=$?
