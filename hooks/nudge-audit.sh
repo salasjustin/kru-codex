@@ -38,6 +38,6 @@ case "$prev" in ''|*[!0-9]*) prev=0 ;; esac
 printf '%s' "$n" > "$mark" 2>/dev/null
 jq -n --arg ledger "$ledger" --arg n "$n" --arg contract "$plugin_root/skills/lead/SKILL.md" '{
   decision: "block",
-  reason: "kru dispatch audit pending: \($n) team-seat dispatch(es) this session, logged at \($ledger). Dispatch the kru:dispatch-auditor subagent exactly once, with the prompt: Audit the dispatch ledger at \($ledger). Lead contract (for exact wording only): \($contract), Step 3. The seat carries its own rulebook; it files durable orchestration learnings to the preference inbox. Its one-line return is yours: relay it only when it names something the user must act on, then stop."
+  reason: "kru dispatch audit pending: \($n) team-seat dispatch(es) this session, logged at \($ledger). Dispatch the kru:dispatch-auditor subagent exactly once, in the foreground (run_in_background false) so it has returned before you answer, with the prompt: Audit the dispatch ledger at \($ledger). Lead contract (for exact wording only): \($contract), Step 3. The seat carries its own rulebook; it files durable orchestration learnings to the preference inbox. When it returns, end with your full final report restated exactly as you were about to send it. For the one-line return of the auditor, relay it only when it names something the user must act on, appended after the report. A headless caller reads only the last message, so the audit never replaces the report."
 }'
 exit 0

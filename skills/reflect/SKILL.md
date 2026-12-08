@@ -34,6 +34,8 @@ What keeps the first phase affordable: **every seat runs in its own context**, s
 
    **No sheet** → the roster is a guess, and a look-back off a guess reads the wrong lanes. Return that gap to the caller with **`skills/setup/SKILL.md`** named in one line; if the task still asks to proceed without a sheet, derive the lanes from `${CLAUDE_PLUGIN_ROOT}/references/routing.md` and say in the report that the roster was derived, not read. A **stale** sheet — its stamp below the installed `VERSION`, or a cited line that no longer matches disk — gets the same line, and the run continues off it meanwhile.
 
+   **A sheet gap is a `Roster:` line, not a passing remark.** A missing or stale sheet, or a target file whose stack no seat on the sheet owns (`wrangler.toml` with no `cloudflare-builder`), goes at the **top** of the final message (step 10) as `Roster: <the gap> — run skills/setup/SKILL.md`, naming the stamp against `VERSION` or the unowned file. A caller who reads only the last message must see it first.
+
 3. **Assign every file in the target to a stack seat on the sheet**, by the grouping rule at `${CLAUDE_PLUGIN_ROOT}/skills/lead/SKILL.md` → Step 3, *Group the change's files by seat* — a file's seat owns its stack, not the feature it was named after. **Do not dispatch `code-reviewer`, `architecture-reviewer`, `accessibility-reviewer`, or `visual-reviewer` here** — in-build Step 4 in `gates.md` is builder verification and evidence, not review seats; look-back is owning seats re-reading their lanes, not a second review pass.
 
    **The fan-out happens for every target, whatever its size.** A small diff gets small lanes. The one exception is a target whose files, tests included, all belong to one stack seat: that seat is the only stack seat dispatched, `test-writer` still reads any test files beside it, and the merged report says so.
@@ -59,6 +61,8 @@ What keeps the first phase affordable: **every seat runs in its own context**, s
    - **The lane, and only the lane** — the files assigned in step 3. The seat's own definition already pins its official source, so the brief names the lane and leaves the source rule to the prompt. A finding outside its lane is one line in its report and is not pursued, because the seat that owns those files is already in the batch.
    - **Read-only, stated.** A builder seat has write tools and a bias toward using them, so the brief names findings as the deliverable and the working tree as not to move.
    - **What the work was for.** A seat still re-derives intent from code that may have gotten it wrong, which catches *built wrong* and never *built the wrong thing*. Hand down the behaviors: the PR body on a PR target, `brief.md`'s `Done when` where the store has one, the commit messages otherwise. On `everything` with none of those, the intent is the seat's sheet line, and it rides by name like the rest of the sheet.
+
+   Every brief ends with this line, so the trace and the report path come back in a form the lead can paste: `End your return with Look-back: <what you read> · <sources you loaded> · <what you found, or clean>, then the path of your report.`
 
    What comes back is four things:
 
@@ -94,7 +98,17 @@ What keeps the first phase affordable: **every seat runs in its own context**, s
 
    **Then the text pass when step 8 committed to it or the task already asked** — once every slice has landed, not between them. Read `${CLAUDE_PLUGIN_ROOT}/skills/text-fix/SKILL.md` and run it. Hand it **what the slices landed on** — the branch where Step 4.5 committed them, or the working tree where they are still uncommitted.
 
-10. **Hand to PM for acceptance.** After slices land, return the **`lead` Step 5** package to the caller: each closed finding's behavior criterion with **builder evidence** (what a user could not verify from the product alone) or **unproven**; PR and preview links and CI status; **PM acceptance checks** (screens vs the design spec, a11y a user hits, multi-screen flows, running the app on the preview) — the team does not boot the app or dispatch screen/journey reviewers unless the task named them. Do not declare remediation accepted or done. Every `unverified:` a seat returned goes in the package as a gap. When a fix touched a source with derived files, the package names step 9's outcome: the commit that regenerated them, or the stale file with the command that refreshes it. Seats, waves, per-seat counts and slice order stay in the record unless asked.
+10. **Hand to PM for acceptance.** After slices land, return the **`lead` Step 5** package to the caller: each closed finding's behavior criterion with **builder evidence** (what a user could not verify from the product alone) or **unproven**; PR and preview links and CI status; **PM acceptance checks** (screens vs the design spec, a11y a user hits, multi-screen flows, running the app on the preview) — the team does not boot the app or dispatch screen/journey reviewers unless the task named them. Do not declare remediation accepted or done. Every `unverified:` a seat returned goes in the package as a gap. When a fix touched a source with derived files, the package names step 9's outcome: the commit that regenerated them, or the stale file with the command that refreshes it.
+
+   **Final message.** This binds however reflect is invoked, `claude -p` included: a headless caller has no record but the last message, and reads `.result` from it. The last message always carries, in this order:
+
+   1. the `Roster:` line from step 2, when there is one;
+   2. every seat's `Look-back:` line verbatim, or `untraced` for a seat that never gave one after being asked;
+   3. the merged ranked findings, each with severity, `file:line`, one line of effect and its disposition: fixed in `<sha>`, filed at `<path>`, held for a product call, or below the line;
+   4. each seat's report path;
+   5. then the `lead` Step 5 package above.
+
+   *Talk to a PM* still governs what a person is shown first; the full list rides below it. When the stop is blocked for the dispatch audit, restate this whole message as the last one.
 
 ## Don't
 

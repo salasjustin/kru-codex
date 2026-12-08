@@ -65,6 +65,70 @@ printf '%s\n' '{"type":"tool_use","input":{"message":"Return pass: whole slice"}
 stop c1 "kru:$blocko" "" false "$tp"
 quiet "the line found in the seat's own transcript lets go" c1
 
+# a look-back owes `Look-back:` itself — the build line does not stand in for it,
+# and a seat without Block O (test-writer) is held to it too
+lb="$sandbox/lookback.jsonl"
+jq -nc '{type:"user", message:{role:"user", content:"Look-back, read-only. End with a `Look-back: <read> · <sources> · <found>` line."}}' > "$lb"
+stop e1 "kru:$blocko" "findings: none. Return pass: read the slice" false "$lb"
+ok=true
+[ "$code" -eq 0 ] && [ "$(lines e1)" = 0 ] || ok=false
+printf '%s' "$out" | jq -e '.decision == "block" and (.reason | test("Look-back: <what it read>"))' >/dev/null 2>&1 || ok=false
+report "look-back seat with only a Return pass line is blocked once" "$ok" "exit $code, out: $out"
+
+stop e2 "kru:test-writer" "findings: none" false "$lb"
+ok=true
+[ "$code" -eq 0 ] && [ "$(lines e2)" = 0 ] || ok=false
+printf '%s' "$out" | jq -e '.decision == "block" and (.reason | test("Look-back:"))' >/dev/null 2>&1 || ok=false
+report "test-writer look-back without the line is blocked once" "$ok" "exit $code, out: $out"
+
+stop e3 "kru:test-writer" "findings: none" true "$lb"
+ok=true
+[ "$code" -eq 0 ] && [ -z "$out" ] && [ "$(lines e3)" = 1 ] || ok=false
+report "second stop of a look-back without the line is logged, not blocked" "$ok" "exit $code, out: $out"
+
+stop e4 "kru:test-writer" "Look-back: 4 test files · testing skill · clean" false "$lb"
+quiet "test-writer look-back with the line lets go" e4
+
+# the brief's own mention of the line is not the seat's return
+printf '%s\n' '{"type":"assistant","message":{"content":"Look-back: read lane · vitest docs · clean"}}' >> "$lb"
+stop e5 "kru:$blocko" "done" false "$lb"
+quiet "look-back line found in the seat's own turns lets go" e5
+
+# the hook's own block reason lands in the transcript as an attachment; it is not the seat's line
+lb2="$sandbox/lookback2.jsonl"
+jq -nc '{type:"user", message:{role:"user", content:[{type:"text", text:"Look-back, read-only. End your return with Look-back: <read> · <sources> · <found>."}]}}' > "$lb2"
+printf '%s\n' '{"type":"attachment","attachment":{"type":"hook_blocking_error","blockingError":"End your return with `Look-back: <what it read>`"}}' >> "$lb2"
+stop e6 "kru:test-writer" "findings: none" true "$lb2"
+ok=true
+[ "$code" -eq 0 ] && [ -z "$out" ] && [ "$(lines e6)" = 1 ] || ok=false
+tail -1 "$audit/e6.jsonl" 2>/dev/null | jq -e '.event == "return" and .return_pass == false' >/dev/null 2>&1 || ok=false
+report "array-shaped brief, and the hook's own block reason does not count as the line" "$ok" "exit $code, out: $out"
+
+# thinking and a file the seat wrote are not the line it returns
+lb3="$sandbox/lookback3.jsonl"
+jq -nc '{type:"user", message:{role:"user", content:"Look-back, read-only. End your return with Look-back: <read> · <sources> · <found>."}}' > "$lb3"
+jq -nc '{type:"assistant", message:{content:[{type:"thinking", thinking:"I owe a Look-back: line"}, {type:"tool_use", name:"Write", input:{content:"Look-back: in the report file"}}, {type:"text", text:"findings: none"}]}}' >> "$lb3"
+stop e7 "kru:test-writer" "findings: none" true "$lb3"
+ok=true
+[ "$code" -eq 0 ] && [ -z "$out" ] && [ "$(lines e7)" = 1 ] || ok=false
+report "look-back line only in thinking or a tool input is not the return" "$ok" "exit $code, out: $out"
+jq -nc '{type:"assistant", message:{content:[{type:"text", text:"Look-back: 2 files · testing · clean"}]}}' >> "$lb3"
+stop e8 "kru:test-writer" "" false "$lb3"
+quiet "look-back line in a text item of the seat's own turn lets go" e8
+
+# a build brief: Block O seats owe the Return pass line, others do not
+bt="$sandbox/build.jsonl"
+jq -nc '{type:"user", message:{role:"user", content:"Build the form."}}' > "$bt"
+stop f1 "kru:$blocko" "all done" false "$bt"
+ok=true
+printf '%s' "$out" | jq -e '.decision == "block" and (.reason | test("Return pass:"))' >/dev/null 2>&1 || ok=false
+report "build return without the line is still blocked for Return pass" "$ok" "exit $code, out: $out"
+jq -nc '{type:"user", message:{role:"user", content:"Land the fix for the finding; the look-back report is at /tmp/lookback.md. Add a Return pass: line."}}' > "$bt"
+stop f3 "kru:$blocko" "Return pass: typecheck clean" false "$bt"
+quiet "a build brief that only mentions a look-back is not held to Look-back" f3
+stop f2 "kru:test-writer" "all done" false "$bt"
+quiet "a build seat without block o still lets go" f2
+
 # the auditor stopping deletes its session ledger; another seat's stop leaves it
 mkdir -p "$audit"
 printf '%s\n' '{"seat":"x"}' > "$audit/d1.jsonl"
