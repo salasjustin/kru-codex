@@ -3,7 +3,7 @@
 ## Hierarchy survives grayscale
 
 **Default it corrects:** colour doing the ranking — the primary is the blue one, the warning is the red one — so the screen has no order once colour is removed, or for a reader who can't tell the hues apart.
-**Rule:** rank with space, size, weight and contrast first; colour then reinforces an order that already exists.
+**Rule:** rank with space, size and contrast first, weight only where those can't carry it; colour then reinforces an order that already exists.
 **Check:** desaturate the artboard. The reading order from the pass's step 3 is still the order the eye takes.
 
 ## At most one primary action per view; the rest step down
@@ -12,16 +12,16 @@
 **Rule:** primary — the solid, highest-emphasis treatment, on the one action the eye should find first; with no dominant action, nothing is primary. The count and its zero case are `ux-principles` → *One action wears the primary style per screen*. Secondary — clear but quieter (the system's outline or low-emphasis variant). Tertiary — link-weight, discoverable, unobtrusive. A destructive action off the main path takes a secondary or tertiary treatment; it becomes primary inside the confirm that asks about it.
 **Check:** count distinct actions styled primary per view; the answer is at most one. One action repeated per item — *Add to cart* on every card, *Choose* per pricing tier — counts once.
 
-## Text emphasis spends ink and weight before size
+## Text emphasis spends a size step and a colour step before weight
 
-**Default it corrects:** hierarchy carried by font size alone — the heading huge, the metadata too small to read.
-**Rule:** text takes one of two or three inks (primary · secondary · tertiary) and one of two weights (regular · emphasis). A bolder primary line can sit at a sensible size; a secondary line is quieter by ink, not shrunk. On a coloured surface the quieter ink comes from that surface's own ramp — the page's grey reads muddy there. Below-regular weights are for large display type only; to quiet small text, lower its ink.
-**Check:** the artboard's emphasis comes from a small fixed set of inks and weights — the system's set where one exists, else at most three inks and two weights — and no line is smaller than the scale's small step to look secondary.
+**Default it corrects:** hierarchy carried by font size alone — the heading huge, the metadata too small to read — or by weight, bold standing in for rank.
+**Rule:** rank text with a type-size step and a colour (ink) step (primary · secondary · tertiary); add a weight change (regular · emphasis) only where those two can't carry it. A minor detail (an updated time) is a smaller size and a lighter colour step. On a coloured surface the quieter ink comes from that surface's own ramp — the page's grey reads muddy there. Below-regular weights are for large display type only; to quiet small text, lower its ink.
+**Check:** the artboard's emphasis comes from a small fixed set of size steps and inks, with weights counted last — the system's set where one exists, else at most three inks and two weights — and no line is smaller than the scale's small step to look secondary.
 
 ## Emphasis comes from quieting the competitors
 
 **Default it corrects:** making the target louder — bigger, brighter, another colour — when it fails to stand out, until everything shouts.
-**Rule:** when the important thing still doesn't lead, lower the ink or weight of what competes with it — inactive nav items, a sidebar's own background (let it sit on the page instead).
+**Rule:** when the important thing still doesn't lead, lower the ink or size, then the weight, of what competes with it — inactive nav items, a sidebar's own background (let it sit on the page instead).
 **Check:** squint at the artboard or blur the screenshot: the element named first in the pass's step 3 is the first thing that surfaces.
 
 ## Weight and contrast trade against each other
@@ -44,7 +44,7 @@
 ## A link is as loud as its place on the path
 
 **Default it corrects:** every link in a link-dense UI (nav, tables, cards) drawn in the accent colour, until the page is a field of blue.
-**Rule:** a link inside running prose is marked as a link. Where nearly everything is clickable, a link takes weight or a darker ink instead of colour; an ancillary link off the main path can stay unmarked until hover.
+**Rule:** a link inside running prose is marked as a link. Where nearly everything is clickable, a link takes a darker ink, then weight, instead of colour; an ancillary link off the main path can stay unmarked until hover.
 
 ## Colour never carries meaning alone
 

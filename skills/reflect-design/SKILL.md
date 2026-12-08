@@ -23,7 +23,7 @@ The rules live in these files; read each one at its heading on every run, so a r
 | The system's shape | `${CLAUDE_PLUGIN_ROOT}/skills/design-system/SKILL.md` → color, typography, shells |
 | The canvas's comments | on a doop canvas, `get_comments`, read against `${CLAUDE_PLUGIN_ROOT}/references/designer-handoff.md` → *Revising from comments*. An earlier fix that regressed, or never spread to every frame it applies to, is a finding |
 | The person's best | `${CLAUDE_PLUGIN_ROOT}/skills/designer/SKILL.md` → *What and why, before anything*, the rule that the person's best experience decides and build cost decides nothing |
-| The words | `${CLAUDE_PLUGIN_ROOT}/skills/ux-copy/SKILL.md` → Principles, CTAs, with its disclosed house rules |
+| The words | `${CLAUDE_PLUGIN_ROOT}/skills/ux-copy/SKILL.md` → Labels name what is needed, Verb-first buttons, Errors say how to fix and Before you finish, with its disclosed house rules |
 
 Where the repo's system settles a point in writing and a house look in these homes says otherwise, the repo's system wins, as `ui-patterns/SKILL.md` → *Applying one* has it.
 

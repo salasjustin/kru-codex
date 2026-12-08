@@ -1,6 +1,6 @@
 # Text
 
-Relations, except *Choosing type*, which is values craft.
+Relations, except *Choosing type*, which is values craft. The exact numbers a relation resolves to (measure, line-height, tracking, size floors, wrapping, numerals) are the `typography` skill's; each entry below says which half it keeps.
 
 ## Mixed sizes on one line share a baseline
 
@@ -10,8 +10,8 @@ Relations, except *Choosing type*, which is values craft.
 ## Prose keeps its measure inside a wider column
 
 **Default it corrects:** a paragraph stretched to the width of the image, table or card beside it.
-**Rule:** body text holds about 45–75 characters per line (roughly `20em`–`35em`) even where its container is wider; content of mixed width in one column is normal.
-**Check:** no paragraph on the artboard runs past ~75ch.
+**Rule:** body text holds a capped measure even where its container is wider; content of mixed width in one column is normal. `typography` owns the number.
+**Check:** no paragraph on the artboard runs past the cap `typography` sets.
 
 ## Text aligns to its reading direction
 
@@ -27,7 +27,7 @@ Relations, except *Choosing type*, which is values craft.
 ## Line-height tracks size and measure
 
 **Default it corrects:** one `line-height: 1.5` everywhere — loose on a 48px headline, tight on a wide paragraph.
-**Rule:** line-height is inverse to size — small text needs more, a large headline can sit near `1` — and proportional to measure: a narrow column can run ~1.5, a wide one needs up toward 2 so the eye finds the next line.
+**Rule:** line-height is inverse to size — small text needs more, a large headline sits tighter — and proportional to measure: a narrow column takes the low end of the body range, a wide one the high end so the eye finds the next line. `typography` owns the values, and the `design-system` typography bundle binds them per step.
 **Check:** the artboard's display type has a tighter line-height than its body text.
 
 ## Choosing type
@@ -35,4 +35,4 @@ Relations, except *Choosing type*, which is values craft.
 - **A scale is hand-picked, not computed.** A modular ratio produces fractional sizes and too few steps for UI; pick integer sizes by hand, packed tight at the small end and wider apart at the top. Units are `design-system`'s typography rule.
 - **A neutral sans is the safe UI face**, and the system stack is the safest. Past that, prefer families with five or more weights (a sign of care), a tall x-height for small text, and nothing condensed for body UI. Popularity and the faces of sites whose typography you admire are both fair filters; a headline-only face never becomes body text.
 - **The two UI weights** land at 400 or 500 for regular, by face, and 600 or 700 for emphasis.
-- **Tracking stays at the face's default**, with two exceptions: tighten a headline set in a face built for small sizes, and open up all-caps text, which loses the shape variety lowercase relies on.
+- **Tracking stays at the face's default**, with two exceptions: tighten a headline set in a face built for small sizes, and open up all-caps text, which loses the shape variety lowercase relies on. The amounts are `typography`'s.

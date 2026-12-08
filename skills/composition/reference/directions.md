@@ -1,3 +1,6 @@
+<!-- *Variants of one piece move along one axis* is technique adapted from `jakubkrehel/skills` (main, sha 0a657eaee0c43cbc6ec32ccb92abe9a946c972a6) → `skills/variant/`, MIT © 2026 Jakub Krehel.
+     Left out: its in-page `?__variant` picker harness, its promote-and-delete step and its build instructions. -->
+
 # Directions
 
 Values craft, for drafting canvas directions from nothing.
@@ -22,6 +25,19 @@ Values craft, for drafting canvas directions from nothing.
 **Default it corrects:** 2–4 directions that differ only in accent hue, or one direction mixing sharp and rounded corners.
 **Rule:** a personality is carried by concrete levers moved together: the face (a serif reads classic or elegant, a rounded sans playful, a neutral sans lets other levers speak), the colour (blue safe, gold expensive, pink light-hearted), the radius (none formal, small neutral, large playful), and the voice of the copy (whose words are `ux-copy`'s). Every direction commits each lever one way and holds it on every artboard. The audience's own familiar sites are a fair guide to the register; a direct competitor's look is not.
 **Check:** the directions differ on at least two levers each, and no artboard mixes radii families.
+
+## Variants of one piece move along one axis
+
+**Default it corrects:** three versions of a card or a header that differ in accent colour and a few words, or that vary structure, type and voice at once so the choice between them can't be put in a sentence. (Whole-screen directions differ on levers, above; this is for several answers to one piece's brief.)
+**Rule:** pick one primary axis and give each variant a different position on it: structure (grouping, order, column count, what collapses), density (spacing scale, how much fits), emphasis (where filled colour goes, what recedes), type (scale steps, size contrast, measure) or voice (labels, tone, how much copy; words are `ux-copy`'s). Secondary choices follow from the axis rather than varying alone: a dense variant may take a smaller type step, and that is coherence. Default to three, on the real page's chrome and neighbours with real content and the item count the page will carry, since three rows make every structure look good. Name each for its direction (`Quiet`, `Editorial`, `Dense`), never `Option A`. Present the set as a table and mark no favourite:
+
+| Variant | Axis position | Right when | Costs |
+| --- | --- | --- | --- |
+| Quiet | lowest visual weight | the page is used daily | least memorable |
+| Editorial | largest type, most space | the moment deserves weight | eats vertical space |
+
+Asked which, answer from how often the piece is seen and the product's personality, not from which was enjoyable to draw. Judge at the narrow and the wide frame; the answer can change between them.
+**Check:** no two variants share a position, each one's axis states in a phrase, and every variant clears the same floor (focus, keyboard, narrow reflow, an error that names a recovery), which is never an axis.
 
 ## Ornament that reads as generated
 

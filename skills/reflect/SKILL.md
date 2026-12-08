@@ -4,6 +4,9 @@ description: Every stack seat on the repo's sheet re-reads its own lane over a t
 disable-model-invocation: true
 ---
 
+<!-- the UI seats' removed-side, consumer and status reads in *Look back* step 3 are technique adapted from `jakubkrehel/skills` (main, sha 0a657eaee0c43cbc6ec32ccb92abe9a946c972a6) → `skills/interface-review/`, MIT © 2026 Jakub Krehel.
+     Left out: its target resolution (step 1 here has its own), its severity scale and hand-off, and its worktree rendering. -->
+
 **Look-back is not in-build review.** Work that already landed gets re-read by the seats that own each stack — against the official sources their definitions name — and then fixed. The seat that wrote a lane knows what it got wrong there: the migration's lock, the session cookie's `sameSite`, the webhook's idempotency key, the loader that fetches on every navigation. Training data is not that source; the sheet's citation is.
 
 Two phases, and the second is why the first is worth running. **Look back** fans the roster out read-only and comes back with findings. **Then fix it** turns that pile into scoped, sliced, partitioned work and lands it. A findings list nobody sliced is a document; the slices are the deliverable.
@@ -38,6 +41,12 @@ What keeps the first phase affordable: **every seat runs in its own context**, s
    When the target carries test files, also assign them to **`test-writer`** for a read-only pass — behavior nothing covers, assertions that can't go red, tests that pass by order or clock; it runs nothing.
 
    UI stack seats (`react-ui-builder`, `svelte-ui-builder`, `web-components-builder`, `hono-ui-builder`) include **spec conformance** in their lane read when the PR or brief names mockups: compare shipped UI to `${CLAUDE_PLUGIN_ROOT}/references/design-spec.md` from source and whatever the seat's official chain names — that is the owning builder checking the approved spec, not a separate `visual-reviewer` dispatch.
+
+   The same UI seats read the change three further ways, still inside their own lane and dispatching nothing: this is the owning builder's read, not a new pass.
+
+   - **The removed side.** Search the diff's `-` lines (`git diff -U0`, with additions out of the way) for `aria-*`, `role=`, `alt=`, `<label`, `:focus-visible`, `outline`, `tabindex`, `prefers-*`, `lang=`, `dir=`, logical properties swapped for `left`/`right`, `text-wrap`, `line-clamp`, `tabular-nums`, and a token swapped for a literal. A hit is a lead, read in its hunk. Accept the removal only where the same change puts an equivalent back: `aria-labelledby` pointing at visible text, a native element replacing the `role`, a `box-shadow` ring on the same `:focus-visible`, a token of the same value, a string moved into the translation catalogue. Otherwise it is a finding.
+   - **Consumers.** A changed file is evidence; the surfaces it renders in are the lane. Read its direct importers (one hop), and two hops for a token or a shared primitive. Cap it at 5 consumers, ordered routes first, then importer count, then proximity to the changed file, so a second run reads the same five, and say how many went unread.
+   - **Status and intent.** Mark each finding **Introduced** (the change created it), **Regression** (it weakened something that was right) or **Pre-existing**, by cause rather than location: an untouched consumer broken by a changed token is Introduced. Check a doubtful line with `git blame -L <n>,<n> <base>..<head> -- <file>` (a `^` prefix is unchanged since the base), and report at most 3 pre-existing, naming how many more. Then hold the change to what its PR body, issue or commits say it does, and look for what is absent: a hover, focus, active, disabled, loading or selected state a new variant skips, a new string with no translation, a new component with no empty, loading, error or narrow layout, a control added to one surface and not to its siblings. Work beyond the stated intent is out of scope, not a finding.
 
    Every file assigned is checkable: list the target's files, list the assignments, and the two match.
 

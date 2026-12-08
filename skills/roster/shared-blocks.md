@@ -243,7 +243,7 @@ contrast is the design's and ships as authored, focus indicators included — ju
 
 **The pair carve-out — a permitted companion, never an edit to the clause.** The clause bans *deciding* a pair; it does not ban holding one together. Where the design authored a surface and its ink as one decision, a fill token spent as a text colour is a **conformance** finding — cited by token name against the system's own ledger, never by a ratio the seat worked out. The four UI builders carry it as a following sentence (*transcribing a pair includes keeping it a pair*). The screen seats — `accessibility-reviewer`, `visual-reviewer` — carry **no** carve-out: for them the ban is total, because a finding they file reads as an a11y verdict whatever it cites. Recording measured ratios in a token ledger is likewise not covered by this block, and neither is the designer's APCA judgement of a pair, recorded there as its Lc (`skills/design-system/SKILL.md`): that is the design deciding, and the system documenting decisions already taken (`${CLAUDE_PLUGIN_ROOT}/references/ui-practice.md` → *Contrast*).
 
-**Tailored slots**: the host sentence. `accessibility-reviewer` and the `skills/accessibility-review/SKILL.md` skill additionally name **1.4.3 / 1.4.11 / 2.4.11 / 2.4.13 as unassessed** in their output, so a clean run is never read as a full-AA claim — that naming is theirs alone and is not part of this block.
+**Tailored slots**: the host sentence. `accessibility-reviewer` and the `skills/accessibility-review/SKILL.md` skill additionally name **1.4.3 / 1.4.11 / 2.4.13 as unassessed** in their output, so a clean run is never read as a full-AA claim — that naming is theirs alone and is not part of this block.
 
 ## Block E — the token-vocabulary bullet
 

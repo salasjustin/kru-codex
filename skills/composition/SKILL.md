@@ -20,7 +20,7 @@ Two kinds of file, and the kind decides who loads it:
 | draft visual directions from nothing — where to start, personality, what to leave undrawn on a page or an app screen (designer) | `reference/directions.md` |
 | choose colours: a palette, a ramp, greys, colour on colour | `reference/color.md` |
 | choose depth: shadows, raised and inset surfaces, layering | `reference/depth.md` |
-| choose type: faces, a scale, line-height, tracking | `reference/text.md` → *Choosing type* |
+| choose type: faces, a scale, line-height, tracking | `reference/text.md` → *Choosing type*; the exact values are `typography`'s |
 | add finish to a plain but correct direction | `reference/directions.md` → *Finish* |
 
 ## The pass

@@ -9,7 +9,8 @@ disable-model-invocation: true
      no first-party animation source exists, so this authored pack is the legitimate backing.
      User-invoked motion audit; the build-side pack rides ambiently with the UI component builders (`react-ui-builder`/`svelte-ui-builder`).
      **Local deviation:** `disable-model-invocation: true` — non-interactive default; the PM or lead `Read`s this file when the task names a motion roadmap (upstream is interactive).
-     Kept verbatim; re-sync: re-download from https://raw.githubusercontent.com/emilkowalski/skills/main/skills/improve-animations/.
+     **Local deviation:** `AUDIT.md` is adapted to `skills/motion/` (see the note at its top); re-apply after a re-sync.
+     Otherwise verbatim; re-sync: re-download from https://raw.githubusercontent.com/emilkowalski/skills/main/skills/improve-animations/.
      description trimmed locally — keep on re-sync. -->
 
 # Improving Animations

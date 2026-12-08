@@ -2,6 +2,11 @@
 
 The eight audit categories, what to look for in each, and the exact target values to cite in findings and plans. Distilled from Emil Kowalski's design engineering philosophy ([emilkowal.ski](https://emilkowal.ski/)). Never approximate a value that appears here — copy it.
 
+<!-- Kru adaptation of `emilkowalski/skills` (sha 6bf2443) → `improve-animations/AUDIT.md`; edits: (1) the Motion `x`/`y`/`scale`
+     shorthand finding is dropped (independent transforms are hardware accelerated, motion.dev/docs/performance); (2) `will-change`
+     and Motion-library rules added from `skills/motion/` in categories 4, 5 and 6. The value set here is `motion`'s. -->
+
+
 ## 1. Purpose & frequency
 
 Every animation must answer "why does this animate?" — spatial consistency, state indication, feedback, explanation, or preventing a jarring change. "It looks cool" on a frequently-seen element is not a purpose.
@@ -67,18 +72,21 @@ CSS **transitions** retarget from the current state mid-animation; **keyframes**
 - Spring configs, Apple-style (recommended): `{ type: "spring", duration: 0.5, bounce: 0.2 }`. Keep bounce subtle (0.1–0.3); reserve visible bounce for drag-to-dismiss and playful moments.
 - **Asymmetric timing**: deliberate phases (press, hold, destructive confirm) animate slower; the system's response snaps. Symmetric timing on press-and-release is a finding.
 
+- **Motion library**: an `AnimatePresence` whose mode fits where its children sit (`sync` different places, `wait` enter after exit, `popLayout` cross-fade in place) with a `key` on a swapping child; `initial={false}` on a state swap but never around an intentional entrance; one `layoutId` per shared pair, with no `initial`/`exit` on it.
+
 Hunt for: `@keyframes` on toasts/toggles/rapidly-triggered UI, gesture handlers that tween with fixed-duration keyframes, drags without velocity-based dismissal (dismiss on `Math.abs(distance)/elapsedMs > ~0.11`, not distance thresholds alone), hard stops at drag boundaries instead of rising friction.
 
 ## 5. Performance
 
-- **Animate `transform` and `opacity` only.** `width`/`height`/`margin`/`padding`/`top`/`left` trigger layout + paint + composite.
+- **Default to `transform` and `opacity` for movement.** `filter` (a short blur on exit or swap), `clip-path` reveals and one measured `height` are allowed, not findings. `width`/`margin`/`padding`/`top`/`left` trigger layout + paint + composite and are the finding.
 - **`transition: all`** animates unintended properties off-GPU — always a finding.
-- **Framer Motion `x`/`y`/`scale` shorthands are not hardware-accelerated** — they run on the main thread and drop frames under load. Target: the full transform string, `animate={{ transform: "translateX(100px)" }}`.
+- **Motion's `x`/`y`/`scale` shorthands are not a finding** — independent transforms are hardware accelerated, like `transform` (they run through WAAPI where eligible, [motion.dev/docs/performance](https://motion.dev/docs/performance)). Never plan a rewrite into a `transform` string.
+- **`will-change` on a transform property or `filter` makes the element the containing block of its `position: fixed` descendants.** Add it only after a stutter or a 1–2px shift is seen, naming the property, never `all`.
 - **Don't drive child transforms via a CSS variable on the parent** — it recalcs styles for all children. Set `transform` directly on the element.
 - CSS (and WAAPI) beat rAF-based JS under load — use CSS for predetermined motion, JS/springs for dynamic and gesture-driven motion.
 - Keep transition-time `filter: blur()` under 20px — heavy blur is expensive, especially in Safari.
 
-Hunt for: `transition: all`, animated layout properties, Framer Motion shorthand props on busy pages, `setProperty('--x', …)` driving child transforms, rAF loops doing what CSS could.
+Hunt for: `transition: all`, animated layout properties, `will-change: all` or on an element that never animates, `setProperty('--x', …)` driving child transforms, rAF loops doing what CSS could.
 
 ## 6. Accessibility
 
@@ -93,14 +101,16 @@ Hunt for: `transition: all`, animated layout properties, Framer Motion shorthand
 
 Reduced motion means fewer and gentler animations, **not zero** — keep transitions that aid comprehension, remove position changes. In JS: `useReducedMotion()` and branch transform values.
 
-Hunt for: movement with no `prefers-reduced-motion` handling, ungated `:hover` motion, reduced-motion implementations that nuke all feedback.
+`MotionConfig reducedMotion="user"` drops transform and layout animation but keeps opacity, and blur still runs — branch on `useReducedMotion()` where `filter` animates. A theme toggle with color transitions needs every transition suppressed for the swap (style flush, restore after the next frame), or the switch smears.
+
+Hunt for: movement with no `prefers-reduced-motion` handling, blur left running under reduced motion, a theme toggle with no transition suppression, ungated `:hover` motion, reduced-motion implementations that nuke all feedback.
 
 ## 7. Cohesion & tokens
 
 - Motion should match the product's personality — playful can be bouncier, a dashboard stays crisp. Mismatched personality across components is a finding.
 - Curves and durations should live as shared tokens. Five hand-typed cubic-beziers that almost match is a consolidation finding.
 - Everything-at-once group entrances where a **30–80ms stagger** belongs. Stagger is decorative — it must never block interaction.
-- A jarring crossfade that shows two overlapping states can be masked with subtle `filter: blur(2px)` during the transition.
+- A jarring crossfade that shows two overlapping states can be masked with subtle `filter: blur(2-4px)` during the transition.
 
 Hunt for: duplicated near-identical easings/durations, one bouncy component in a crisp app, list/grid entrances with no stagger, crossfades that visibly double-expose.
 

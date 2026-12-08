@@ -1,10 +1,13 @@
+<!-- the entries from *Order on the page is order in the source* to *Room for translated text* are technique adapted from `jakubkrehel/skills` (main, sha 0a657eaee0c43cbc6ec32ccb92abe9a946c972a6) → `skills/better-layout/`, MIT © 2026 Jakub Krehel.
+     Left out: the adaptivity half (`modern-css` → `reference/defensive.md` has it), and the grouping, shared-edge and logical-property recipes this file already holds. -->
+
 # Layout
 
 ## The space around a group is larger than the space inside it
 
 **Default it corrects:** one gap for everything — a `gap` or `space-y` on a parent whose children are themselves groups, so the label sits as close to the previous field as to its own box, and the list reads as a flat run of equals.
 **Instances that recur:** a section heading equidistant from the section above and the content below (it belongs to what follows, so more space above than below); list items spaced at the text's own line-height, so a wrapped item reads as two; a meta row where the date sits as close to the next card's title as to its own; a button cluster the same distance from the field above as the buttons are from each other; card-internal padding equal to or larger than the gutter between cards. The compact form case is `ui-patterns` → `reference/forms-and-mutations.md`.
-**Check:** for each node, measure the smallest gap to a sibling and the largest gap inside it. Sibling gap ≤ internal gap is the defect, horizontal and vertical alike.
+**Check:** for each node, measure the smallest gap to a sibling and the largest gap inside it. Sibling gap ≤ internal gap is the defect, horizontal and vertical alike, and under twice it still reads as one run: 8px inside a group wants 16px or more between groups.
 
 ## Separate with space first, then a background step, then a border
 
@@ -57,3 +60,45 @@
 **Default it corrects:** the blank stretches readers name first when a page looks wrong — text in one half of a section and plain ground in the other, a gap between sections stretched to most of a screen, a footer or a lone heading padded to `100vh`, a row of pictures of different heights top-aligned over a hole, a screen of bare ground while a reveal waits to fire.
 **Rule:** every large empty area names what closes it: a picture with the type docked at its edge, a picture at the far side of the band, type large enough to span it, a step in ground tone. If nothing does, move the section's picture into it, make the main element larger, or take the space out. When text takes one half, the other holds the section's picture, a second column, a list or a figure; in the same study about one text section in a hundred leaves half the width empty. A section is sized to its content, and full-screen height belongs only to one that fills the screen. Content is in place on the first paint; an entrance moves what is already there.
 **Check:** no stretch taller than about half a screen holds nothing, no section leaves half its width to plain ground, and the first frame of every screen shows its words.
+
+## Order on the page is order in the source
+
+**Default it corrects:** content moved out of its source sequence for looks (`order`, `row-reverse` or `column-reverse`, grid placement that seats the last element first), so Tab and a screen reader walk one order while the eye reads another.
+**Rule:** the visual order is the DOM order. Reorder the markup, not the paint. Where a mockup puts a later element first, the build spec says so and the source follows. A positive `tabindex` is no fix (`accessibility-review`).
+**Check:** tab through the page: focus moves in the order the eye reads, with no jump back up.
+
+## More than three secondary actions go into a menu
+
+**Default it corrects:** a toolbar of six equal buttons, each a decision, with the one that matters lost among them.
+**Rule:** one primary per view (`hierarchy.md`; beside its secondary, `ui-patterns` → `reference/forms-and-mutations.md` → *A panel holds one primary press, its secondary beside it*). Past three secondary actions, the rest sit behind one menu control; an action that repeats per row follows `ui-patterns` → `reference/lists-and-rows.md`. A view that links deeper beats one that shows everything at the top level.
+**Check:** no row of actions on the artboard carries more than three visible secondaries.
+
+## Clearance grows as the controls lose their edges
+
+**Default it corrects:** three borderless icon buttons packed at 4px, so nothing marks where one target ends and the next begins.
+**Rule:** where the system sets no density, start at 12px between adjacent bordered or filled controls, 24px between the visible glyphs of borderless text and icon controls (counting each control's own padding), and 24px or more between unrelated groups. A compact layout may go under, so long as hit areas never overlap and the controls stay distinct (`accessibility-review` → `reference/hit-areas.md`; an icon button is the bare glyph, its hit area an invisible overlay).
+**Check:** no two borderless glyphs sit closer than the compact floor the design names, and no two overlays collide.
+
+## Hidden content leaves a cue
+
+**Default it corrects:** a row of cards ending exactly at the container edge, which looks complete and is never scrolled; a collapsed section behind a bare "More".
+**Rule:** content off-screen or collapsed shows that it exists. A scroller lets the next item peek 16 to 32px past the edge (item width = `100%` + padding − gap − peek, with `scroll-padding` holding the snapped item on the content edge). A disclosure names what it holds: "Show 12 more results", not "More".
+**Check:** at every artboard width, each scroller shows a sliver of its next item and each collapsed region names its contents.
+
+## A truncated value has a way back the keyboard can take
+
+**Default it corrects:** a clamped value whose full text lives only in a `title` attribute, which keyboard and touch users never see.
+**Rule:** pair the clamp (`typography` → *Truncate with a way back*) with an expand control, a link to a detail view, or a tooltip that also opens on focus. A `title` does not count.
+**Check:** the full value is reachable with the keyboard alone.
+
+## A modal's actions sit outside its scrolling body
+
+**Default it corrects:** a dialog taller than the viewport whose Save scrolls away with the form, or hides behind the on-screen keyboard.
+**Rule:** the dialog caps at `max-height: 100dvh`, the body scrolls, and the action row sits outside the scroll area in stable chrome (a footer with safe-area padding). A primary action never sits where resize, zoom or scrolling can clip it.
+**Check:** at 200% zoom and phone landscape, the actions stay visible with the body scrolled to either end.
+
+## Room for translated text
+
+**Default it corrects:** a layout drawn and tested only on its English strings, where a one-word button label is the riskiest thing on the screen because short strings grow proportionally most in translation.
+**Rule:** size text containers by `max-width` and `min-height`, never a fixed width or height, and let rows wrap. Test with pseudo-localisation (accented, padded strings) and one long-string locale such as German; the overflow and `minmax(0, 1fr)` mechanics are `modern-css` → `reference/defensive.md`.
+**Check:** with every string padded by about a third, nothing clips, overlaps or pushes the row past the viewport.

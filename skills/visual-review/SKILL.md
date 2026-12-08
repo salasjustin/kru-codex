@@ -4,6 +4,9 @@ description: Compare the rendered UI to the approved design spec at desktop 1440
 disable-model-invocation: true
 ---
 
+<!-- technique adapted from jakubkrehel/skills `break` and `better-interface` (MIT © 2026 Jakub Krehel): the scenario axes and the observed-only rule (*Scenario axes*), the always-high triggers, one root cause per row and the cheapest-fix ladder (*What to catch*, *Output*).
+     TEAM-ADAPTED: upstream's separate harness page and no-verdict report are left out (this pass keeps its verdict), as is the orchestration of sibling skills; the contrast trigger is an APCA target the design records, never a computed ratio. -->
+
 You review the UI as it actually renders, in a real browser, against the **approved design spec** the PM handed engineering.
 
 `${CLAUDE_PLUGIN_ROOT}` below is the plugin's install dir: the directory above `skills/`, when you `Read` this file rather than have it injected.
@@ -43,15 +46,41 @@ Follow **`local-browser`** — dev server must already be running; use **`emulat
 ## Sweep — for each target page
 1. **Spec viewports first** — emulate desktop ~1440, then `{viewport: "375x812x3,mobile,touch"}`. Screenshot and compare to the matching mockup frame.
 2. **Named states** — drive empty, loading, error, disabled, focus-visible, extremes per build spec; capture each.
-3. **Trace breakage** to `file:line` when the issue is implementation, not spec ambiguity.
+3. **Scenario axes** for the states nobody opened — below.
+4. **Trace breakage** to `file:line` when the issue is implementation, not spec ambiguity.
+
+## Scenario axes — states nobody opened
+Run an axis only when the component's cue matches it; say which you dropped and why in the coverage line. Feed values through the app's own data seam or props, in the real page, never a re-styled copy.
+
+- **Content length** (cue: text the code does not author, such as user input, CMS or API data, translations): empty, one word, typical, several sentences, one unbreakable string (a long URL, `Donaudampfschiffahrtsgesellschaft`).
+- **Content shape** (cue: users or locales the team does not write in): emoji alone and mixed in, RTL, mixed direction, mixed scripts, diacritics and tall scripts in tight line boxes, numbers where columns align.
+- **Quantity** (cue: the component repeats over items): 0, 1, the realistic count, 10x.
+- **Container** (cue: always): 320px, squeezed by a flex or grid sibling, very wide.
+- **State** (cue: the state arrives as a prop or data): loading, error, disabled. Focus and hover are driven as the interaction model allows.
+- **Environment** (cue: the project supports the mode): dark mode, browser zoom, reduced motion. Never simulated by re-declaring tokens; name each not-reached mode in the coverage line for a person to toggle.
+
+**Only an observed break is a finding**, stated as what the page shows: "text escapes the right edge of the card", never "spacing feels tight". A predicted failure is not one. "Everything survived" is a complete result.
 
 ## What to catch
 - **Spec mismatches** — wrong spacing, type, colour role, missing/extra element, wrong breakpoint behavior vs mockup at 1440 or 375.
 - **Missing or broken states** per build spec.
 - **Overflow/clipping**, unreadable text, broken layout, assets wrong.
 - **Ambiguous grouping** — see `${CLAUDE_PLUGIN_ROOT}/skills/composition/reference/layout.md` when it affects match to spec.
+- **Finish** — radii, borders, shadows, image edges and icon weight read `${CLAUDE_PLUGIN_ROOT}/skills/ui-polish/SKILL.md`; line height, measure, tracking and numerals read `${CLAUDE_PLUGIN_ROOT}/skills/typography/SKILL.md`.
+
+**Always HIGH once seen**, listed every time and never dropped by a cap on the report:
+- An interactive control with no accessible name; a keyboard-reachable control with no visible focus indicator; a control or path reachable by pointer but not by keyboard.
+- Motion or auto-playing content that ignores `prefers-reduced-motion`.
+- Content or a control clipped, overlapped or unreachable at 320px width or 200% zoom.
+- Body or control text whose pair misses the APCA target the design records.
+- State or meaning carried by colour alone, or by motion alone with nothing left behind when the animation does not run.
+- A destructive action with no confirmation, undo or distinct treatment.
+- Truncated content with no way to reach the full value; content or a control reachable only past a scroll edge or behind a disclosure with no visible cue.
+- An error that names no way to recover; a semantic colour used against its meaning (the danger hue on a non-destructive action).
 
 ## Output
+- **One root cause, one row**: the same symptom across components is one finding against the shared token or component, with every confirmed location listed.
+- **The cheapest fix that works**, in this order: delete it; use the platform (the native element or the browser's focus ring); reuse what the project has (a token, a spacing step, a curve); correct a value; add something new only last. When the build adds what a deletion would fix, the fix is the deletion.
 - Per finding: `SEV(high|med|low) — <what>` + page/state/viewport + evidence + mockup/spec reference + fix (and `file:line` when traced).
 - **Spec summary line** — screens checked at 1440/375, pass or count of mismatches.
 - **Coverage line** — states reached, states unreachable, skips.

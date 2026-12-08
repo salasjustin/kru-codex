@@ -10,10 +10,10 @@ Loading, empty, error, success, system status — does the interface say what's 
 **Mechanism:** without a pending state the interface goes silent between click and result, and the user has no way to tell "working" from "broken" — so they escalate: click again, navigate away, or assume it failed.
 **Code signal:**
   - an `async` handler / `fetch`/`mutate` call inside an event handler with no boolean (`isLoading`, `isPending`, `isSubmitting`) read anywhere in the render output
-  - a submit button with no `disabled` state or spinner tied to the request in flight — same label, same clickable state before, during, and after
+  - a submit button with no held state or spinner tied to the request in flight — same label, same clickable state before, during, and after; and a button held with `disabled`, which drops focus to `<body>`
   - a data hook (`useQuery`/`useMutation`, a framework's own async-state rune/store) whose `isLoading`/`pending` field is destructured and never referenced again
-  - pending *reported* but not *enforced* — `aria-busy`, a swapped label, or a spinner on a control that stays submittable, with no `disabled` (or equivalent guard) tied to the same boolean. The user is told it's working and can still fire it twice; if a redirect is what actually stops the double-submit, the button isn't doing the job.
-**Fix:** gate the trigger on a pending boolean, disable/spin the control, clear it in a `finally`.
+  - pending *reported* but not *enforced* — `aria-busy`, a swapped label, or a spinner on a control that stays submittable, with no held control (`aria-disabled` and a handler that ignores the press) tied to the same boolean. The user is told it's working and can still fire it twice; if a redirect is what actually stops the double-submit, the button isn't doing the job.
+**Fix:** gate the trigger on a pending boolean and hold the control — `aria-disabled` with the handler ignoring the press, not `disabled` — with a spinner, and clear it in a `finally`. The control that caused the mutation reports its outcome: `ui-patterns` → `reference/forms-and-mutations.md` → *The control that caused the mutation reports its outcome*.
 **Detect:** STATIC
 **Source:** *10 Usability Heuristics* (visibility of system status), Nielsen · https://www.nngroup.com/articles/ten-usability-heuristics/ (1994, rev. 2024)
 

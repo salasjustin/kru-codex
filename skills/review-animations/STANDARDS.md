@@ -2,6 +2,12 @@
 
 The precise values, curves, and rules behind the review. Cite these in findings instead of approximating. Distilled from Emil Kowalski's design engineering philosophy.
 
+<!-- Kru adaptation of `emilkowalski/skills` (sha 6bf2443) → `review-animations/STANDARDS.md`; edits: (1) the Motion `x`/`y`/`scale`
+     shorthand note is corrected (independent transforms are hardware accelerated, motion.dev/docs/performance); (2) *Motion library
+     rules* added from `skills/motion/` (`AnimatePresence` mode, `initial={false}`, `layoutId`, `MotionConfig reducedMotion` and blur,
+     theme-switch suppression) and the `will-change` containing-block note in *Performance*. The value set here is `motion`'s. -->
+
+
 ## Should it animate? (frequency table)
 
 | Frequency | Decision |
@@ -110,17 +116,14 @@ Slow where the user is deciding, fast where the system responds.
 
 ## Performance
 
-- **Only animate `transform` and `opacity`** — they skip layout/paint and run on the GPU. `padding`/`margin`/`height`/`width`/`top`/`left` trigger all three rendering steps.
+- **Default to `transform` and `opacity` for movement** — they skip layout/paint and run on the GPU. `filter` (a short blur on exit or swap), `clip-path` reveals and one measured `height` are allowed, not findings. `padding`/`margin`/`width`/`top`/`left` trigger all three rendering steps and are the finding.
 - **Don't drive child transforms via a CSS variable on the parent** — it recalcs styles for all children. Set `transform` directly on the element.
   ```js
   element.style.setProperty('--swipe-amount', `${d}px`); // bad: recalc on all children
   element.style.transform = `translateY(${d}px)`;        // good: only this element
   ```
-- **Framer Motion shorthands are NOT hardware-accelerated.** `x`/`y`/`scale` run on the main thread via rAF and drop frames under load. Use the full transform string:
-  ```jsx
-  <motion.div animate={{ x: 100 }} />                          // drops frames under load
-  <motion.div animate={{ transform: "translateX(100px)" }} />  // hardware accelerated
-  ```
+- **Motion's `x`/`y`/`scale` shorthands are fine.** Independent transforms are hardware accelerated, like `transform` itself — Motion runs them through WAAPI where eligible ([motion.dev/docs/performance](https://motion.dev/docs/performance)). Never report them, and never rewrite them into a `transform` string.
+- **`will-change`** only after you have seen the first frame stutter or the element shift 1–2px; name the property (never `all`). On a transform property or `filter` it makes the element the containing block of its `position: fixed` descendants, so a fixed modal or tooltip inside it stops tracking the viewport.
 - **CSS animations beat JS under load** — they run off the main thread; rAF-based animations stutter while the browser loads/scripts/paints. Use CSS for predetermined motion, JS for dynamic/interruptible.
 - **WAAPI** gives JS control with CSS performance (hardware-accelerated, interruptible, no library):
   ```js
@@ -135,6 +138,15 @@ Slow where the user is deciding, fast where the system responds.
 - **3D**: `rotateX/Y` + `transform-style: preserve-3d` for depth/orbit/flip without JS.
 - **`clip-path: inset(t r b l)`** is a powerful animation tool: each value eats in from that side. Uses: reveal-on-scroll (`inset(0 0 100% 0)` → `inset(0 0 0 0)`), hold-to-delete overlay, seamless tab color transitions (duplicate + clip the active copy), comparison sliders.
 
+## Motion library rules
+
+- **`AnimatePresence` mode by where the children sit**: `sync` (default) when they occupy different places, `wait` when the new child may enter only after the old one left, `popLayout` when they cross-fade in the same place. A child that swaps for another needs a `key` that changes with the state.
+- **`initial={false}`** on an `AnimatePresence` that wraps a state swap, so the default state does not animate in on first render. Around an intentional entrance (a staggered hero) it skips the entrance — a finding the other way.
+- **`layoutId`**: one id per shared pair; unrelated elements sharing one animate into each other. No `initial`/`exit` on a `layoutId` element — they run during the move.
+- **Animated height** measures an inner wrapper and animates the outer element to that number; never `height: "auto"` on a container whose children swap.
+- **`MotionConfig reducedMotion="user"`** drops transform and layout animation but keeps opacity, and **blur still runs** — branch on `useReducedMotion()` where a recipe animates `filter`.
+- **Theme switch**: suppress every transition for the swap (inject `transition: none !important`, force a style flush, remove after the next frame), or each color transition fires at once and the switch smears.
+
 ## Gestures & drag
 
 - **Momentum dismissal**: don't require crossing a distance threshold — compute velocity (`Math.abs(distance)/elapsedMs`); dismiss if `> ~0.11`. A flick should be enough.
@@ -145,7 +157,7 @@ Slow where the user is deciding, fast where the system responds.
 
 ## Masking imperfect crossfades
 
-When a crossfade shows two overlapping states despite tuning easing/duration, add subtle `filter: blur(2px)` during the transition to blend them into one perceived transformation. Keep blur < 20px (heavy blur is expensive, especially Safari).
+When a crossfade shows two overlapping states despite tuning easing/duration, add subtle `filter: blur(2-4px)` during the transition to blend them into one perceived transformation. Keep blur < 20px (heavy blur is expensive, especially Safari).
 
 ## Stagger
 
