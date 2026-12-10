@@ -16,10 +16,10 @@
 #   transcriptPath    Antigravity's transcript is its own format (snake_case JSONL with PascalCase
 #                     args), so the two transcript gates read the shadow transcript codex-adapter
 #                     writes. this adapter hands the reshaped payload to codex-adapter and does not
-#                     write a second shadow: the shell-read rename and the shadow code are its own
+#                     write a second shadow
 #   the plugin root   hooks.json names it "." (the hook runs in the directory that holds hooks.json,
 #                     and ${CLAUDE_PLUGIN_ROOT} is not substituted), which a script would take as a
-#                     relative path. the adapter sits in <root>/hooks, so it hands the scripts that
+#                     relative path. the adapter sits in <root>/hooks, so it swaps in the absolute root
 # what changes on the way out:
 #   a Stop hook's {"decision":"block"}  -> {"decision":"continue"}, Antigravity's word for it
 #   a PreToolUse permissionDecision deny or ask -> decision deny or ask; an updatedInput -> overwrite,
