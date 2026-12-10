@@ -9,6 +9,9 @@
 #   build-codex.sh --target fx <the above> the same four for fx: skills, agent profiles, a support
 #                                         folder and an AGENTS.md section (--install <home> writes
 #                                         <home>/.fx; --fx-home <dir> writes <dir> directly for $FX_HOME)
+#   build-codex.sh --target agy <the above> the same four for Antigravity: plugin.json, hooks.json,
+#                                         skills, seats and hooks (--install <home> writes
+#                                         <home>/.gemini/config/plugins/kru)
 #   build-codex.sh --help                 this text, on stdout
 # exit: 0 done · 1 failed: a broken source tree, an output path it won't replace, a role file it
 # didn't write in the way, --check problems, a missing or old python3 · 64 bad flags or arguments.
@@ -23,7 +26,7 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || {
   exit 1
 }
 KRU_REPO=$repo exec python3 - "$@" <<'PY'
-import json, os, re, shutil, sys, tempfile, tomllib
+import json, os, re, shutil, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 REPO = Path(os.environ["KRU_REPO"])
@@ -137,7 +140,65 @@ FX_READ_ONLY_TOOLS = ["read_file", "grep_files", "glob_files", "shell", "web_fet
                       "skill", "capability_search", "mcp_select_tool", "read_tool_result"]
 FX_BUILDER_TOOLS = ["*", "!subagent", "!ask_user_question"]
 FX_PROFILE_NAME = re.compile(r"[a-z0-9_-]{1,64}")   # fx: lowercase letters, digits, - or _, at most 64
-TARGET = "codex"                      # "fx" under --target fx; the rules below read it
+TARGET = "codex"                      # "fx" or "agy" under --target; the rules below read it
+
+# the agy target (--target agy), rules from Antigravity 1.5.27, checked against its binary. Antigravity
+# is close to Claude Code: it has skills, subagents and hooks of its own, so the rules here are few.
+# its tool names are the CORTEX_STEP_TYPE_* constants lowercased with the prefix stripped. a name in
+# a seat's `tools` that Antigravity does not know can hang subagent execution, so a Claude tool with no
+# name here is dropped from a seat's list (Glob, Skill, mcp__*) and never guessed, and --check holds
+# every entry to AGY_KNOWN_TOOLS. what has no rule stays as the source wrote it.
+AGY_TOOL_NAMES = {
+    "Agent": "`invoke_subagent`",
+    "Bash": "`run_command`",
+    "Edit": "`edit_file`",
+    "Write": "`write_file`",
+    "Read": "`read_file`",
+    "Grep": "`grep_files`",
+    "WebFetch": "`search_web`",
+    "WebSearch": "`search_web`",
+    "NotebookEdit": "`notebook_edit`",
+}
+AGY_KNOWN_TOOLS = {v.strip("`") for v in AGY_TOOL_NAMES.values()} | {"replace_file_content", "write_to_file"}
+AGY_CLAUDE_ONLY = set(AGY_TOOL_NAMES)
+# payload keys named in prose: Antigravity's hook payload is camelCase protojson
+AGY_FIELD_NAMES = [("session_id", "conversationId"), ("stop_hook_active", "continuationActive"),
+                   ("tool_name", "toolCall.name"), ("tool_input", "toolCall.args"),
+                   ("transcript_path", "transcriptPath"), ("hook_event_name", "hookEventName")]
+# these skills are about Claude Code's own surfaces (its CLI output, its evals, its changelog), where
+# its names are the subject, so the agy rules skip them as they skip the Cloudflare ones
+AGY_OWN_VOCABULARY = OWN_VOCABULARY + ("skills/claude-code-delegation/", "skills/eval-review/", "skills/update/")
+# what really differs from Claude Code, by file: a passage that names an event or file Antigravity
+# has no counterpart for. every pair must be found in its file or the build stops, so an upstream edit
+# that moves a passage is noticed instead of shipping the Claude wording
+AGY_REWORDS = {
+    "agents/dispatch-auditor.md": [
+        ("The SubagentStop hook (`hooks/log-return.sh`) removes the ledger when you stop, and its absence is how the Stop hook reads *audited*.",
+         "Antigravity has no `SubagentStop` event, so `hooks/log-return.sh` is not wired and nothing removes the ledger when you stop."),
+    ],
+    "ROSTER.md": [
+        ("`hooks/log-return.sh` keeps a Block O seat running once when it stops without its `Return pass:` line and logs an `event: \"return\"` line if it still does; ",
+         "`hooks/log-return.sh` is not wired here, since Antigravity has no `SubagentStop` event; "),
+    ],
+}
+AGY_NESTED_BODY = ("\n**This pass needs a Claude Code session.** It starts a nested `claude -p` session, and an "
+                   "Antigravity session has no Claude login, so it cannot run here. Say that in one line and stop. "
+                   "Do not attempt the nested call.\n")
+AGY_PLUGIN_DIR = ".gemini/config/plugins/kru"   # under <home>: where --install writes the plugin
+AGY_BODY_CAP = 24000                  # Antigravity drops the rest of a skill body past this, with no message
+# skills over the cap today (KRU-129 splits them upstream). they build with a printed warning, and
+# nothing else may join them: a skill over the cap and not listed fails the build, and a listed skill
+# that fits again fails it too, so this set only ever shrinks
+AGY_OVER_CAP = {"lead", "sky", "setup", "turborepo", "cloudflare"}
+AGY_TIERS = ("pro", "flash", "inherit")   # the whole model vocabulary a seat validates against
+AGY_EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
+AGY_FLAT_EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")   # entries with no matcher group
+AGY_WRITE_GROUP = "write_to_file|write_file|replace_file_content|edit_file|notebook_edit|run_command"
+AGY_MATCHERS = {"*": "*", "spawn_agent": "invoke_subagent", "Bash": "run_command",
+                "Write|Edit|Bash": AGY_WRITE_GROUP}
+AGY_HOOK_EVENTS = {"UserPromptSubmit": "PreInvocation"}   # Antigravity has no UserPromptSubmit
+AGY_WARNINGS = []                     # what a build prints beside "built": skills known to be cut at load
+AGY_REWORDS_USED = set()
 
 # a seat whose description says it reports and does not edit gets a read-only sandbox
 READ_ONLY_SEAT = re.compile(r"\b(does not edit|no edits)\b|Reports only")
@@ -373,7 +434,31 @@ def tier_model(tier):
 ROSTER_MODEL_START = "## Model tiers\n"
 ROSTER_MODEL_END = "Fable 5 is the premium tier"
 
+def agy_model(model):
+    """a seat's Claude model id as Antigravity's tier: opus -> pro, sonnet and haiku -> flash. a value that
+    is already one of the three tiers stays, and anything else, or no model, inherits."""
+    m = re.fullmatch(r"(?:claude-)?(opus|sonnet|haiku)(?:-[0-9][0-9.-]*)?", (model or "").strip())
+    if m:
+        return "pro" if m.group(1) == "opus" else "flash"
+    return model.strip() if (model or "").strip() in AGY_TIERS else "inherit"
+
+def agy_roster_section():
+    tiers = {t: [] for t in AGY_TIERS}
+    for f in sorted((REPO / "agents").glob("*.md")):
+        fm = parse_fm(split_fm(f.read_text(encoding="utf-8"), f.name)[0])
+        tiers[agy_model(fm.get("model"))].append(f.stem)
+    rows = ["| `model:` | seats |", "|---|---|"]
+    rows += [f"| `{t}` | {', '.join('`' + s + '`' for s in names)} |" for t, names in tiers.items() if names]
+    return (ROSTER_MODEL_START + "\n"
+            "Antigravity takes three model tiers and no model id: `pro`, `flash` and `inherit`. In this build a seat "
+            "that Claude Code pins to an Opus model runs on `pro`, one pinned to a Sonnet or Haiku model runs on "
+            "`flash`, and one with no pin inherits. The seat's `effort:` and `experimental:` carry over as they are. "
+            "The lead runs on the session's model.\n\n"
+            + "\n".join(rows) + "\n")
+
 def roster_model_section():
+    if TARGET == "agy":
+        return agy_roster_section()
     efforts_map = active_efforts()
     rows = ["| seat kind | seats | model | efforts accepted |", "|---|---|---|---|"]
     for kind, names, by_tier in MODEL_TABLE:
@@ -420,6 +505,18 @@ def rewrite_models(text):
 
 def rewrite(text, root, rel):
     """every rule, for a markdown file the model reads."""
+    if TARGET == "agy":
+        text = rewrite_root(text, root)
+        for old, new in AGY_REWORDS.get(rel, []):
+            if old in text:
+                text = text.replace(old, new)
+                AGY_REWORDS_USED.add((rel, old))
+        if rel.startswith(AGY_OWN_VOCABULARY):
+            return text
+        text = re.sub(r"`(" + "|".join(AGY_TOOL_NAMES) + r")`", lambda m: AGY_TOOL_NAMES[m.group(1)], text)
+        for old, new in AGY_FIELD_NAMES:
+            text = re.sub(r"\b" + old + r"\b", new, text)
+        return text
     text = rewrite_models(rewrite_root(text, root))
     text = SLASH_SKILL[0].sub(SLASH_SKILL[1], text)
     if rel.startswith(OWN_VOCABULARY):
@@ -502,18 +599,50 @@ def build_skills(out, root):
         if TARGET == "fx":
             body = FX_NESTED_BODY if sdir.name in NESTED_PASS else rewrite(body, root, rel)
             head = fx_skill_head(fm, manual)
+        elif TARGET == "agy":
+            body = AGY_NESTED_BODY if sdir.name in NESTED_PASS else rewrite(body, root, rel)
+            head = agy_skill_head(fm, manual)
         else:
             body = NESTED_BODY if sdir.name in NESTED_PASS else rewrite(body, root, rel)
             head = f"---\nname: {fm['name']}\ndescription: {json.dumps(rewrite_models(one_line(fm['description'])), ensure_ascii=False)}\n---\n"
         text = head + body
         if root == ROOT_TOKEN and ROOT_TOKEN in text and "install dir" not in text:
             text = prepend_note(text, ROOT_NOTE)
+        if TARGET == "agy":
+            agy_cap(sdir.name, len(split_fm(text, rel)[1].encode()))
         write(out / rel, text)
         # a skill the Claude Code plugin keeps off the model's own initiative: Codex runs it only when
         # called as $name, through the per-skill policy file
         if manual and TARGET == "codex":
             write(out / "skills" / sdir.name / "agents" / "openai.yaml",
                   "policy:\n  allow_implicit_invocation: false\n")
+
+def agy_skill_head(fm, manual):
+    """a skill's frontmatter as Antigravity reads it. the binary honours disable-model-invocation, so a
+    manual-only skill needs no notice in its description."""
+    head = f"---\nname: {fm['name']}\ndescription: {json.dumps(one_line(fm['description']), ensure_ascii=False)}\n"
+    return head + ("disable-model-invocation: true\n" if manual else "") + "---\n"
+
+def agy_cap_problem(name, size):
+    """(kind, line): kind is 'over' for a skill past the cap and not known to be, 'stale' for a known one
+    that fits, 'known' for one cut at load as listed, else None."""
+    if size > AGY_BODY_CAP and name not in AGY_OVER_CAP:
+        return "over", (f"skills/{name}/SKILL.md: body is {size} bytes, over the {AGY_BODY_CAP} Antigravity keeps; "
+                        "it drops the rest at load with no message. split the skill")
+    if size <= AGY_BODY_CAP and name in AGY_OVER_CAP:
+        return "stale", f"skills/{name}/SKILL.md: body is {size} bytes and fits; remove {name!r} from AGY_OVER_CAP"
+    if size > AGY_BODY_CAP:
+        return "known", (f"skills/{name}/SKILL.md: body is {size} bytes, {size - AGY_BODY_CAP} over the "
+                         f"{AGY_BODY_CAP} Antigravity keeps; the rest is cut at load (known, KRU-129)")
+    return None
+
+def agy_cap(name, size):
+    """the 24,000-byte rule: a build dies on a body over it, except one of the listed few it warns about."""
+    kind, line = agy_cap_problem(name, size) or (None, None)
+    if kind in ("over", "stale"):
+        die(line)
+    if kind == "known":
+        AGY_WARNINGS.append(line)
 
 def fx_skill_head(fm, manual):
     """a skill's frontmatter as fx reads it: name kru:<skill>, and a one-line description in quotes
@@ -620,6 +749,8 @@ def build(out, root):
 def build_tree(out, root):
     if TARGET == "fx":
         return build_tree_fx(out, root)
+    if TARGET == "agy":
+        return build_tree_agy(out, root)
     version = (REPO / "VERSION").read_text().strip()
     claude = json.loads((REPO / ".claude-plugin/plugin.json").read_text())
     manifest = {
@@ -1099,6 +1230,300 @@ def check_fx(out):
         sys.exit(1)
     print(f"build-codex: ok, fx ({len(src_skills)} skills, {len(pdirs)} profiles)")
 
+# ---- the agy target ------------------------------------------------------------------------------
+# the plugin tree `antigravity plugin install` makes and `plugin validate` accepts:
+#   <out>/plugin.json       name, version, description, author
+#   <out>/hooks.json        a map of named hook sets, with every command run through hooks/agy-adapter.sh
+#   <out>/skills/<skill>/SKILL.md      one level deep: Antigravity scans no deeper
+#   <out>/agents/<seat>.md             subagent: true, mainAgent: false, model a tier, tools a YAML list
+#   <out>/hooks/*.sh        the scripts hooks.json points at
+# and, as in the Codex build, the files the skills point at (references/, ROSTER.md, scripts/ ...)
+
+def agy_tools(src):
+    """a seat's Claude `tools` string as Antigravity names, in order and without repeats. a Claude tool with no
+    Antigravity name (Glob, Skill, mcp__*) is dropped: a name Antigravity does not know can hang the subagent."""
+    names = []
+    for t in [t.strip() for t in src.split(",") if t.strip()]:
+        new = AGY_TOOL_NAMES.get(t)
+        if new and new.strip("`") not in names:
+            names.append(new.strip("`"))
+    return names
+
+def agy_seat_head(name, desc, fm, fm_text):
+    lines = ["---", f"name: {name}", f"description: {json.dumps(desc, ensure_ascii=False)}"]
+    if fm.get("tools"):
+        tools = agy_tools(fm["tools"])
+        if not tools:
+            # an empty list would hand the seat every tool, which its source took away
+            die(f"agents/{name}.md: none of its tools {fm['tools']!r} has an Antigravity name")
+        lines += ["tools:"] + [f"  - {t}" for t in tools]
+    lines += ["subagent: true", "mainAgent: false", f"model: {agy_model(fm.get('model'))}"]
+    kept = keep_keys(fm_text, ("effort", "experimental"))
+    if kept:
+        lines.append(kept)
+    return "\n".join(lines) + "\n---\n"
+
+def agy_seats(out, root):
+    count = 0
+    for f in sorted((REPO / "agents").glob("*.md")):
+        rel = f.relative_to(REPO).as_posix()
+        fm_text, body = split_fm(f.read_text(encoding="utf-8"), rel)
+        fm = parse_fm(fm_text)
+        name = fm["name"]
+        if name != f.stem:
+            die(f"{rel}: name {name!r} differs from the file name")
+        body = rewrite(body, root, rel).strip("\n")
+        if root == ROOT_TOKEN and ROOT_TOKEN in body:
+            body = ROOT_NOTE.rstrip("\n") + "\n\n" + body
+        write(out / "agents" / f.name, agy_seat_head(name, one_line(fm["description"]), fm, fm_text) + body + "\n")
+        count += 1
+    return count
+
+def agy_hooks_json():
+    """kru's HOOKS as one named hook set. SessionStart, Stop and PreInvocation entries are flat, since
+    Antigravity ignores a matcher there, and a tool event keeps its matcher group. SubagentStop is left
+    out: Antigravity has no such event, so hooks/log-return.sh has nothing to run on (README, *The one
+    real gap*). UserPromptSubmit's record-prompt moves to PreInvocation, the nearest event."""
+    sets = {}
+    for event, matcher, hook, args, timeout in HOOKS:
+        if event == "SubagentStop":
+            continue
+        event = AGY_HOOK_EVENTS.get(event, event)
+        cmd = " ".join(['bash "./hooks/agy-adapter.sh"', event, hook] + args + ['"."'])
+        entry = {"type": "command", "command": cmd, "timeout": timeout}
+        if event in AGY_FLAT_EVENTS:
+            sets.setdefault(event, []).append(entry)
+        else:
+            sets.setdefault(event, []).append({"matcher": AGY_MATCHERS[matcher or "*"], "hooks": [entry]})
+    return {"kru": sets}
+
+def build_tree_agy(out, root):
+    version = (REPO / "VERSION").read_text().strip()
+    claude = json.loads((REPO / ".claude-plugin/plugin.json").read_text())
+    manifest = {"name": "kru", "version": version, "description": claude["description"], "author": claude["author"]}
+    write(out / "plugin.json", json.dumps(manifest, indent=2) + "\n")
+    build_skills(out, root)
+    seats = agy_seats(out, root)
+    build_hooks(out)
+    write(out / "hooks.json", json.dumps(agy_hooks_json(), indent=2) + "\n")
+    for name in ROOT_DOCS:
+        copy_file(REPO / name, out / name, root, name)
+    for d in COPY_DIRS:
+        for f in sorted((REPO / d).rglob("*")):
+            if f.is_file() and tracked(f):
+                rel = f.relative_to(REPO).as_posix()
+                copy_file(f, out / rel, root, rel)
+    for s in RUNTIME_SCRIPTS:
+        copy_file(REPO / s, out / s, root, s)
+    for name in LEGAL:
+        shutil.copyfile(REPO / name, out / name)
+    unused = [f"{rel}: {old[:60]!r}" for rel, pairs in AGY_REWORDS.items() for old, _ in pairs
+              if (rel, old) not in AGY_REWORDS_USED]
+    if unused:
+        die("AGY_REWORDS has a passage the source no longer has; update it in scripts/build-codex.sh:\n  "
+            + "\n  ".join(unused))
+    write(out / MARKER, f"root={root}\ntarget=agy\n")
+    return seats
+
+def install_agy(home):
+    home = Path(home).resolve()
+    plugin = home / AGY_PLUGIN_DIR
+    seats = build(plugin, str(plugin))
+    for line in AGY_WARNINGS:
+        print(f"build-codex: warning: {line}")
+    print(f"installed kru {(REPO / 'VERSION').read_text().strip()} for Antigravity")
+    print(f"  plugin  {plugin}")
+    print(f"  seats   {seats}")
+    print(f"Antigravity reads {home}/.gemini, or the .agents folder of a workspace: run it with HOME set to {home}.")
+    print("Never install into the shared ~/.gemini of a machine where OpenBot bots run: that config is global to every session there.")
+
+def fm_list(fm_text, key):
+    """(is a block list, items) of a top-level key in a frontmatter block, or None when the key is absent."""
+    found, block, items = False, False, []
+    for line in fm_text.split("\n"):
+        m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if m:
+            found = m.group(1) == key
+            if found:
+                block, items = not m.group(2), ([m.group(2)] if m.group(2) else [])
+            continue
+        li = re.match(r"^\s+-\s+(.*)$", line)
+        if found and li:
+            items.append(li.group(1).strip())
+    return (block, items) if (block or items) else None
+
+def check_agy(out):
+    out = Path(out)
+    bad = []
+    def fail(msg): bad.append(msg)
+    marker = out / MARKER
+    if not out.is_dir():
+        die(f"{out} is not a directory")
+    if not marker.is_file() or "target=agy" not in marker.read_text().split("\n"):
+        die(f"{out} is not an agy tree this script built")
+    root = marker.read_text().split("\n")[0].removeprefix("root=")
+    try:
+        man = json.loads((out / "plugin.json").read_text())
+    except Exception as e:
+        die(f"plugin.json does not parse: {e}")
+    for key in ("name", "version", "description", "author"):
+        if not man.get(key):
+            fail(f"plugin.json has no {key}")
+    if man.get("version") != (REPO / "VERSION").read_text().strip():
+        fail(f"plugin.json version {man.get('version')!r} is not VERSION")
+    # skills: one level deep, the folder's name, a description, the manual-only flag as the source has
+    # it, and a body Antigravity reads whole
+    src_skills = {p.name: p for p in (REPO / "skills").iterdir() if p.is_dir()}
+    built = {p.name: p for p in (out / "skills").iterdir() if p.is_dir()} if (out / "skills").is_dir() else {}
+    known = []
+    if set(src_skills) != set(built):
+        fail(f"skills differ from the source: {sorted(set(src_skills) ^ set(built))}")
+    for name, d in sorted(built.items()):
+        f = d / "SKILL.md"
+        if not f.is_file():
+            fail(f"skills/{name}: no SKILL.md one level deep"); continue
+        head, body = split_fm(f.read_text(encoding="utf-8"), name)
+        fm = parse_fm(head)
+        if fm.get("name") != name:
+            fail(f"skill folder {name}: frontmatter name is {fm.get('name')!r}")
+        if not fm.get("description"):
+            fail(f"skill {name}: no description")
+        if name in src_skills:
+            src_fm = parse_fm(split_fm((src_skills[name] / "SKILL.md").read_text(encoding="utf-8"), name)[0])
+            manual = src_fm.get("disable-model-invocation", "").lower() == "true"
+            if (fm.get("disable-model-invocation", "").lower() == "true") != manual:
+                fail(f"skill {name}: disable-model-invocation does not match the source")
+        kind = agy_cap_problem(name, len(body.encode()))
+        if kind and kind[0] == "known":
+            known.append(kind[1])
+        elif kind:
+            fail(kind[1])
+    # seats
+    for line in table_problems():
+        fail(line)
+    seat_files = sorted((out / "agents").glob("*.md")) if (out / "agents").is_dir() else []
+    src_seats = sorted((REPO / "agents").glob("*.md"))
+    if [f.stem for f in seat_files] != [f.stem for f in src_seats]:
+        fail("seats differ from the source: " + str(sorted({f.stem for f in seat_files} ^ {f.stem for f in src_seats})))
+    for f in seat_files:
+        head, body = split_fm(f.read_text(encoding="utf-8"), f.name)
+        fm = parse_fm(head)
+        where = f"agents/{f.name}"
+        if fm.get("name") != f.stem or not fm.get("description") or not body.strip():
+            fail(f"{where}: needs name = file name, a description and a body")
+        if fm.get("subagent") != "true" or fm.get("mainAgent") != "false":
+            fail(f"{where}: needs subagent: true and mainAgent: false")
+        if fm.get("model") not in AGY_TIERS:
+            fail(f"{where}: model {fm.get('model')!r} is not pro, flash or inherit")
+        tools = fm_list(head, "tools")
+        if tools is not None:
+            if not tools[0]:
+                fail(f"{where}: tools is not a YAML list")
+            for t in tools[1]:
+                if t not in AGY_KNOWN_TOOLS:
+                    fail(f"{where}: tool {t!r} is not an Antigravity tool name")
+        src = REPO / "agents" / f.name
+        if src.is_file():
+            sfm_text = split_fm(src.read_text(encoding="utf-8"), f.stem)[0]
+            sfm = parse_fm(sfm_text)
+            if fm.get("model") != agy_model(sfm.get("model")):
+                fail(f"{where}: model {fm.get('model')!r} is not the one the source's {sfm.get('model')!r} maps to")
+            if (tools[1] if tools else []) != (agy_tools(sfm["tools"]) if sfm.get("tools") else []):
+                fail(f"{where}: tools are not the source's, in Antigravity names")
+            if keep_keys(head, ("effort", "experimental")) != keep_keys(sfm_text, ("effort", "experimental")):
+                fail(f"{where}: effort or experimental differs from the source")
+    roster = out / "ROSTER.md"
+    if roster.is_file() and roster_model_section() not in roster.read_text(encoding="utf-8"):
+        fail("ROSTER.md: model section is not the one the seat tiers give")
+    # hooks: a map of named sets, flat entries where Antigravity ignores matchers, and every command a
+    # file that is in the tree, run through the adapter, which hands the script its own event name
+    commands = 0
+    try:
+        hj = json.loads((out / "hooks.json").read_text())
+        if not isinstance(hj, dict) or "kru" not in hj:
+            fail("hooks.json: not a map of named hook sets with a kru set")
+        for setname, events in (hj.items() if isinstance(hj, dict) else []):
+            for event, entries in events.items():
+                if event not in AGY_EVENTS:
+                    fail(f"hooks.json {setname}: {event} is not an Antigravity event")
+                for e in entries:
+                    if event in AGY_FLAT_EVENTS:
+                        if "matcher" in e or "hooks" in e:
+                            fail(f"hooks.json {setname}.{event}: entries are flat, with no matcher or inner hooks")
+                        hs = [e]
+                    else:
+                        if not e.get("matcher") or not isinstance(e.get("hooks"), list):
+                            fail(f"hooks.json {setname}.{event}: an entry needs a matcher and hooks"); continue
+                        hs = e["hooks"]
+                    for h in hs:
+                        commands += 1
+                        m = re.fullmatch(r'bash "\./hooks/agy-adapter\.sh" (\w+) ([\w-]+)((?: [\w-]+)*) "\."', h.get("command", ""))
+                        if not m or m.group(1) != event:
+                            fail(f"hooks.json {event}: unreadable command {h.get('command')!r}")
+                        elif m.group(2) not in ADAPTER_HOOKS and not (out / "hooks" / f"{m.group(2)}.sh").is_file():
+                            fail(f"hooks.json {event}: no hooks/{m.group(2)}.sh in the tree")
+                        if not isinstance(h.get("timeout"), int):
+                            fail(f"hooks.json {event}: a command needs an integer timeout")
+    except Exception as e:
+        fail(f"hooks.json: {e}")
+    for name in ("agy-adapter.sh", "codex-adapter.sh"):
+        if not (out / "hooks" / name).is_file():
+            fail(f"hooks/{name} is not in the tree")
+    # leftovers, in what Antigravity's model reads
+    scan = [out / d for d in ROOT_DOCS] + seat_files
+    for base in ("skills", "references"):
+        scan += [f for f in sorted((out / base).rglob("*")) if f.is_file()] if (out / base).is_dir() else []
+    ticked = re.compile(r"`(" + "|".join(sorted(AGY_CLAUDE_ONLY)) + r")`")
+    for f in scan:
+        if not f.is_file() or not is_text(f):
+            continue
+        rel = f.relative_to(out).as_posix()
+        text = f.read_text(encoding="utf-8")
+        if "CLAUDE_PLUGIN_ROOT" in text:
+            fail(f"{rel}: CLAUDE_PLUGIN_ROOT left")
+        if rel.startswith(AGY_OWN_VOCABULARY) or f.suffix != ".md":
+            continue
+        for m in ticked.finditer(text):
+            fail(f"{rel}: Claude Code tool name `{m.group(1)}` left")
+        for old, _ in AGY_FIELD_NAMES:
+            if re.search(r"\b" + old + r"\b", text):
+                fail(f"{rel}: {old} left")
+        for old, _ in AGY_REWORDS.get(rel, []):
+            if old in text:
+                fail(f"{rel}: a Claude-only passage is left: {old[:50]!r}")
+    ref = re.compile(re.escape(root) + r"/([A-Za-z0-9_][A-Za-z0-9_./-]*)")
+    for f in scan:
+        if not f.is_file() or not is_text(f):
+            continue
+        for m in ref.finditer(f.read_text(encoding="utf-8")):
+            path = m.group(1).rstrip(".")
+            if (REPO / path).exists() and not (out / path).exists():
+                fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
+    # Antigravity's own validator reads the tree offline and needs no sign-in; the sandbox and CI have none
+    agy = shutil.which("antigravity")
+    note = "antigravity plugin validate: skipped, no antigravity binary on PATH"
+    if agy:
+        try:
+            r = subprocess.run([agy, "plugin", "validate", str(out), "--strict", "--json"],
+                               capture_output=True, text=True, timeout=300)
+            try:
+                data = json.loads(r.stdout)
+            except ValueError:
+                data = None
+            if r.returncode != 0 or (isinstance(data, dict) and (data.get("errors") or data.get("valid") is False)):
+                fail(f"antigravity plugin validate: exit {r.returncode}: {(r.stdout + r.stderr).strip()[:1500]}")
+            note = "antigravity plugin validate: ok"
+        except (OSError, subprocess.SubprocessError) as e:
+            fail(f"antigravity plugin validate: could not run: {e}")
+    if bad:
+        print("\n".join(sorted(set(bad))))
+        print(f"build-codex: {len(set(bad))} problem(s)")
+        sys.exit(1)
+    for line in known:
+        print(f"build-codex: warning: {line}")
+    print(f"build-codex: {note}")
+    print(f"build-codex: ok, agy ({len(built)} skills, {len(seat_files)} seats, {commands} hook commands)")
+
 USAGE = """\
 usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir>
        build-codex.sh --install <codex-home> build into <codex-home>/plugins/cache/kru/kru/local and
@@ -1111,6 +1536,14 @@ usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir
                                              support files into <home>/.fx/kru, rules into <home>/.fx/AGENTS.md
          --fx-home <dir>                     same install directly into <dir> (for when $FX_HOME is set)
          --check <dir>, --verify             scan an fx tree
+       build-codex.sh --target agy ...       the same four, for Antigravity:
+         <out-dir>                           plugin.json, hooks.json, skills/, agents/ and hooks/ in <out-dir>
+         --install <home>                    the plugin into <home>/.gemini/config/plugins/kru; <home> is a
+                                             run-scoped HOME or a workspace .agents folder, never the shared
+                                             ~/.gemini of a machine where OpenBot bots run
+         --check <dir>, --verify             scan an agy tree (--check finds one by its marker, so --target
+                                             is optional there); runs `antigravity plugin validate` when
+                                             that binary is on PATH
 exit: 0 done, 1 failed (source tree, output path, --check problems), 64 bad flags or arguments
 """
 
@@ -1118,33 +1551,50 @@ def main(argv):
     global TARGET
     if "--target" in argv:
         i = argv.index("--target")
-        if i + 1 >= len(argv) or argv[i + 1] not in ("fx", "codex"):
-            print("build-codex: --target takes fx or codex\nRun 'build-codex.sh --help' for more.", file=sys.stderr)
+        if i + 1 >= len(argv) or argv[i + 1] not in ("fx", "codex", "agy"):
+            print("build-codex: --target takes fx, agy or codex\nRun 'build-codex.sh --help' for more.", file=sys.stderr)
             sys.exit(64)
         TARGET = argv[i + 1]
         argv = argv[:i] + argv[i + 2:]
     fx = TARGET == "fx"
+    def checker(path):
+        # a tree the agy target built is checked as one even without --target agy
+        global TARGET
+        marker = Path(path) / MARKER
+        if TARGET == "codex" and marker.is_file() and "target=agy" in marker.read_text().split("\n"):
+            TARGET = "agy"
+        return check_agy if TARGET == "agy" else check_fx if fx else check
     if len(argv) == 2 and argv[1] in ("-h", "--help"):
         sys.stdout.write(USAGE)
     elif len(argv) == 2 and not argv[1].startswith("-"):
         n = build(argv[1], ROOT_TOKEN)
-        what = "profiles" if fx else "roles"
-        print(f"built kru {(REPO / 'VERSION').read_text().strip()} for {'fx' if fx else 'Codex'} into {argv[1]} ({n} {what})")
+        version = (REPO / 'VERSION').read_text().strip()
+        if TARGET == "agy":
+            skills = sum(1 for p in (REPO / "skills").iterdir() if p.is_dir())
+            for line in AGY_WARNINGS:
+                print(f"build-codex: warning: {line}")
+            print(f"built kru {version} for Antigravity into {argv[1]} ({skills} skills, {n} seats)")
+        else:
+            what = "profiles" if fx else "roles"
+            print(f"built kru {version} for {'fx' if fx else 'Codex'} into {argv[1]} ({n} {what})")
     elif len(argv) == 3 and argv[1] == "--install":
-        install_fx(Path(argv[2]).resolve() / ".fx", display_home=Path(argv[2]).resolve()) if fx else install(argv[2])
+        if fx:
+            install_fx(Path(argv[2]).resolve() / ".fx", display_home=Path(argv[2]).resolve())
+        else:
+            (install_agy if TARGET == "agy" else install)(argv[2])
     elif len(argv) == 3 and argv[1] == "--fx-home" and fx:
         install_fx(argv[2])
     elif len(argv) == 3 and argv[1] == "--check":
-        check_fx(argv[2]) if fx else check(argv[2])
+        checker(argv[2])(argv[2])
     elif len(argv) == 2 and argv[1] == "--verify":
         tmp = tempfile.mkdtemp()
         try:
             build(Path(tmp) / "out", ROOT_TOKEN)
-            (check_fx if fx else check)(Path(tmp) / "out")
+            checker(Path(tmp) / "out")(Path(tmp) / "out")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
-        print("build-codex: usage: build-codex.sh [--target fx] <out-dir> | --install <home> | --check <dir> | --verify\n"
+        print("build-codex: usage: build-codex.sh [--target fx|agy] <out-dir> | --install <home> | --check <dir> | --verify\n"
               "Run 'build-codex.sh --help' for more.", file=sys.stderr)
         sys.exit(64)
 
