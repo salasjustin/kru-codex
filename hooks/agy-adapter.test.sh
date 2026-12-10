@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests for agy-adapter.sh: each case is a payload shaped like the ones Antigravity's hook events send
 # (conversationId, hookEventName, transcriptPath, workspacePaths, toolCall.{id,name,args} with
-# run_command / write_file / invoke_subagent, camelCase protojson), run through the adapter into the real
+# run_command / read_file / write_file / invoke_subagent, camelCase protojson), run through the adapter into the real
 # hook script. what Antigravity reads back is stdout only, and a hook that prints nothing allows the
 # call while `{}` denies it, so every "no opinion" case below asserts empty stdout, not just exit 0.
 # run: bash hooks/agy-adapter.test.sh
@@ -75,6 +75,24 @@ c1=$code; o1=$out
 ran_call s3 "cat $root/skills/lead/SKILL.md"
 run PreToolUse require-lead "$(edit_call s3)"
 report "a shell read of skills/lead/SKILL.md that ran loads the contract" "$([ "$c1" -eq 0 ] && [ -z "$o1" ] && silent && echo true || echo false)" "exits $c1/$code [$o1] [$out]"
+
+# a native read_file goes through the hooks the built hooks.json wires to it, matched as Antigravity
+# matches them, so a read the wiring misses leaves the gate shut
+agyb="$sandbox/agy-build"
+bash "$root/scripts/build-codex.sh" --target agy "$agyb" >/dev/null 2>&1
+posted() { # <sid> <tool name> <args-json>: every PostToolUse hook whose matcher takes the tool
+  local p h hooks
+  p=$(tool PostToolUse "$1" "$2" "$3")
+  hooks=$(jq -r --arg t "$2" '.kru.PostToolUse[] | .matcher as $m | select($m == "*" or ($t | test("^(" + $m + ")$")))
+    | .hooks[].command | capture("PostToolUse (?<h>[a-z-]+)").h' "$agyb/hooks.json" 2>/dev/null)
+  for h in $hooks; do run PostToolUse "$h" "$p"; done
+}
+prompt s3r "start on the build"
+run PreToolUse require-lead "$(tool PreToolUse s3r read_file "$(jq -nc --arg p "$root/skills/lead/SKILL.md" '{AbsolutePath:$p}')")"
+c1=$code; o1=$out
+posted s3r read_file "$(jq -nc --arg p "$root/skills/lead/SKILL.md" '{AbsolutePath:$p}')"
+run PreToolUse require-lead "$(edit_call s3r)"
+report "a read_file of skills/lead/SKILL.md, wired as hooks.json wires it, loads the contract" "$([ -f "$agyb/hooks.json" ] && [ "$c1" -eq 0 ] && [ -z "$o1" ] && silent && echo true || echo false)" "exits $c1/$code [$o1] [$out]"
 
 prompt s4 "look around"
 run PreToolUse require-lead "$(bash_call s4 "git status")"

@@ -194,7 +194,8 @@ AGY_TIERS = ("pro", "flash", "inherit")   # the whole model vocabulary a seat va
 AGY_EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
 AGY_FLAT_EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")   # entries with no matcher group
 AGY_WRITE_GROUP = "write_to_file|write_file|replace_file_content|edit_file|notebook_edit|run_command"
-AGY_MATCHERS = {"*": "*", "spawn_agent": "invoke_subagent", "Bash": "run_command",
+# "Bash" carries only record-read: Codex reads every file through the shell, Antigravity also with read_file
+AGY_MATCHERS = {"*": "*", "spawn_agent": "invoke_subagent", "Bash": "run_command|read_file",
                 "Write|Edit|Bash": AGY_WRITE_GROUP}
 AGY_HOOK_EVENTS = {"UserPromptSubmit": "PreInvocation"}   # Antigravity has no UserPromptSubmit
 AGY_WARNINGS = []                     # what a build prints beside "built": skills known to be cut at load
@@ -679,7 +680,7 @@ def build_roles(out, root):
             lines.append('sandbox_mode = "read-only"')
         model, effort, adjusted = seat_model(name, fm)
         if adjusted:
-            print(f"build-codex: {adjusted}")
+            print(f"build-codex: {adjusted}", file=sys.stderr)
         lines.append(f"model = {toml_str(model)}")
         if effort:
             lines.append(f"model_reasoning_effort = {toml_str(effort)}")
@@ -978,7 +979,7 @@ def fx_profiles(out, root):
             body = ROOT_NOTE.rstrip("\n") + "\n\n" + body
         model, effort, adjusted = seat_model(name, fm)
         if adjusted:
-            print(f"build-codex: {adjusted}")
+            print(f"build-codex: {adjusted}", file=sys.stderr)
         read_only = bool(READ_ONLY_SEAT.search(desc))
         profile = {"description": desc, "model": model}
         if effort:
@@ -1330,7 +1331,7 @@ def install_agy(home):
     plugin = home / AGY_PLUGIN_DIR
     seats = build(plugin, str(plugin))
     for line in AGY_WARNINGS:
-        print(f"build-codex: warning: {line}")
+        print(f"build-codex: warning: {line}", file=sys.stderr)
     print(f"installed kru {(REPO / 'VERSION').read_text().strip()} for Antigravity")
     print(f"  plugin  {plugin}")
     print(f"  seats   {seats}")
@@ -1520,7 +1521,7 @@ def check_agy(out):
         print(f"build-codex: {len(set(bad))} problem(s)")
         sys.exit(1)
     for line in known:
-        print(f"build-codex: warning: {line}")
+        print(f"build-codex: warning: {line}", file=sys.stderr)
     print(f"build-codex: {note}")
     print(f"build-codex: ok, agy ({len(built)} skills, {len(seat_files)} seats, {commands} hook commands)")
 
@@ -1539,7 +1540,7 @@ usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir
        build-codex.sh --target agy ...       the same four, for Antigravity:
          <out-dir>                           plugin.json, hooks.json, skills/, agents/ and hooks/ in <out-dir>
          --install <home>                    the plugin into <home>/.gemini/config/plugins/kru; <home> is a
-                                             run-scoped HOME or a workspace .agents folder, never the shared
+                                             run-scoped HOME (no workspace .agents layout), never the shared
                                              ~/.gemini of a machine where OpenBot bots run
          --check <dir>, --verify             scan an agy tree (--check finds one by its marker, so --target
                                              is optional there); runs `antigravity plugin validate` when
@@ -1572,7 +1573,7 @@ def main(argv):
         if TARGET == "agy":
             skills = sum(1 for p in (REPO / "skills").iterdir() if p.is_dir())
             for line in AGY_WARNINGS:
-                print(f"build-codex: warning: {line}")
+                print(f"build-codex: warning: {line}", file=sys.stderr)
             print(f"built kru {version} for Antigravity into {argv[1]} ({skills} skills, {n} seats)")
         else:
             what = "profiles" if fx else "roles"
