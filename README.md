@@ -63,17 +63,19 @@ bash scripts/verify.sh                               # every check, the Codex an
 
 ## kru for fx
 
-fx loads no plugins: it reads skills from `~/.fx/skills`, agent profiles from `~/.fx/agents` and instructions from `~/.fx/AGENTS.md`. `--target fx` builds exactly those, from the same files and the same `MODEL_TABLE` as the Codex build.
+fx loads no plugins: it reads skills from `~/.fx/skills` (or `$FX_HOME/skills`), agent profiles from `~/.fx/agents` (`$FX_HOME/agents`) and instructions from `~/.fx/AGENTS.md` (`$FX_HOME/AGENTS.md`). `--target fx` builds those from the same kru source files, mapped onto Gemini 4 models for fx v0.0.20's Google AI Ultra provider (`fx login google` + `fx acp --provider google`).
 
 ```bash
 git clone https://github.com/salasjustin/kru-codex && cd kru-codex
 bash scripts/build-codex.sh --target fx --install ~
+# or, when FX_HOME is set:
+bash scripts/build-codex.sh --target fx --fx-home "$FX_HOME"
 ```
 
-You need bash and Python 3.11 or later. `--install <home>` writes under `<home>/.fx`, the folder fx reads when `FX_HOME` is not set, and touches nothing else:
+You need bash and Python 3.11 or later. `--install <home>` writes under `<home>/.fx` and `--fx-home <dir>` writes directly into `<dir>` (for when `FX_HOME` is set), leaving other files such as `google-auth.json` untouched:
 
-- `skills/kru-<skill>/`: the 119 skills, named `kru:<skill>` and called as `$kru:<skill>`. Start with `$kru:lead`.
-- `agents/<seat>/`: the 41 seats as agent profiles (`profile.json` and `prompt.md`), which the lead starts with fx's `subagent` tool and `profile` set to the seat's name. A seat's model and effort are the Codex build's, and the review seats get a tool list with no file-edit tool, though they keep `shell`.
+- `skills/kru-<skill>/`: the skills, named `kru:<skill>` and called as `$kru:<skill>`. Start with `$kru:lead`.
+- `agents/<seat>/`: the 41 seats as agent profiles (`profile.json` and `prompt.md`), which the lead starts with fx's `subagent` tool and `profile` set to the seat's name. Seats map onto Gemini 4 (`gemini-4-hydrogen` for deep engineering and UI builders, `gemini-4-neon` for planning, architecture review, test writing and code review, `gemini-4-carbon` for visual review and lighter repeated work), and the review seats get a tool list with no file-edit tool, though they keep `shell`.
 - `kru/`: the files the skills point at (`references/`, `ROSTER.md`, the other root documents).
 - a kru section in `AGENTS.md`, between two marker lines. The install replaces that section and leaves the rest of your file as it is.
 
@@ -81,29 +83,27 @@ A folder or profile that is in the way and that the script did not write stops t
 
 ### In a Sky environment, on fx
 
-An fx run reads `$HOME/.fx` (Sky starts `fx acp` with the run's own environment, and sets no `FX_HOME`; Sky's README, [*fx runs*](https://github.com/salasjustin/sky#fx-runs), and `/opt/sky/bin/fx`), so install into `$HOME`. The same `refresh` as for Codex, with one line changed, in that environment's `env.yaml`:
+When Sky sets `FX_HOME` (for example to deliver `google-auth.json`), fx reads skills, profiles and `AGENTS.md` from `$FX_HOME` instead of `$HOME/.fx`. Use `--fx-home "${FX_HOME:-$HOME/.fx}"` in that environment's `env.yaml` `refresh` so the same line works whether `FX_HOME` is set or unset:
 
 ```yaml
 refresh: |
   [ -d "$HOME/.sky/kru-codex/.git" ] || git clone https://github.com/salasjustin/kru-codex "$HOME/.sky/kru-codex"
   git -C "$HOME/.sky/kru-codex" pull --ff-only
-  bash "$HOME/.sky/kru-codex/scripts/build-codex.sh" --target fx --install "$HOME"
+  bash "$HOME/.sky/kru-codex/scripts/build-codex.sh" --target fx --fx-home "${FX_HOME:-$HOME/.fx}"
 ```
 
 For an environment that already exists, save the three script lines as `refresh.sh` (unindented, without the `refresh: |` line) and run `sky env set-refresh <env> @refresh.sh`. Then `sky env set-runtime <env> fx` runs it on fx. fx finds the skills and profiles on its own. An environment that runs both Codex and fx can carry both install lines in one refresh.
 
-That `$HOME` here is the one the refresh and the run share is read from Sky's source, not tried in a Sky run.
-
 ### What is missing on fx
 
-- **Every hook.** fx has `PreToolUse`, `Stop`, `PostTurnEnd` and `AttentionRequired` points, but no setting, flag or file adds a hook command, so none of kru's can run. Missing: the lead gate (`lead-first`, `require-lead`), the handoff check (`check-handoff`), the brainstorm lock (`brainstorm-guard`), the dispatch ledger and its audit (`log-dispatch`, `log-return`, `nudge-audit`), the store sync (`store-sync`) and the setup reminder (`setup-nudge`). The lead-first rule, the dispatch rule and the brainstorm lock are carried as instructions in the `AGENTS.md` section: fx reads them, and nothing checks that it follows them.
-- **Manual-only skills stay callable by the model.** fx has no way to keep a skill off the model's own initiative. The 32 manual-only skills say in their description that they run only when called by name; that is a request, not a switch.
+- **kru's hooks are not yet wired into fx.** fx v0.0.20 added user hooks (`$FX_HOME/hooks.json` with approval in `$FX_HOME/hooks-trust.json`), which unblocks porting kru's hooks in a follow-up. Until that lands, the lead gate (`lead-first`, `require-lead`), handoff check (`check-handoff`), brainstorm lock (`brainstorm-guard`), dispatch ledger (`log-dispatch`, `log-return`, `nudge-audit`), store sync (`store-sync`) and setup reminder (`setup-nudge`) do not run; the lead-first rule, dispatch rule and brainstorm lock are carried as instructions in the `AGENTS.md` section.
+- **Manual-only skills stay callable by the model.** fx v0.0.20 still has no switch to keep a skill off the model's own initiative. The manual-only skills say in their description that they run only when called by name; that is a request, not a switch.
 - **No read-only mode.** fx's permission modes are `ask`, `auto` and `full-access`. The five review seats keep a tool list without `write_file`, `edit_file` and `subagent`, but they keep `shell`, so they can still change files with a command; their prompt tells them not to.
 - **A seat runs in its parent's permission mode.** No profile sets one: none of fx's modes is read-only, and a repository's own profile may not set one.
 - `$kru:reflect` and `$kru:text-fix` start a nested Claude Code session, so on fx they say they need one and stop.
 - A seat's own tool line does not carry over, and fx has no worklist tool, so the skills' worklist wording becomes "a written worklist".
 - kru's plugin settings (`KRU_*`) have no screen; export the variables.
-- Checked against the real fx v0.0.18 binary only as far as listing: all 119 skills show in `/skills` and all 41 profiles start. No model turn has run, so a seat's behavior and `subagent` starting one are unverified. `codex/PORTING.md` → *The fx build* has the source line behind each choice.
+- `codex/PORTING.md` → *The fx build* has the source line behind each choice.
 
 ## What you get
 

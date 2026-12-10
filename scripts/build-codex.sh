@@ -7,7 +7,8 @@
 #                                         leftover Claude Code names, plugin-root paths
 #   build-codex.sh --verify               build into a temp dir, check it, remove it (what verify.sh runs)
 #   build-codex.sh --target fx <the above> the same four for fx: skills, agent profiles, a support
-#                                         folder and an AGENTS.md section (--install <home> writes <home>/.fx)
+#                                         folder and an AGENTS.md section (--install <home> writes
+#                                         <home>/.fx; --fx-home <dir> writes <dir> directly for $FX_HOME)
 #   build-codex.sh --help                 this text, on stdout
 # exit: 0 done · 1 failed: a broken source tree, an output path it won't replace, a role file it
 # didn't write in the way, --check problems, a missing or old python3 · 64 bad flags or arguments.
@@ -84,7 +85,7 @@ CLAUDE_MODEL_LEFT = re.compile(r"claude-(?:opus|sonnet|haiku|fable)|\b(?:Opus|So
 ROOT_NOTE = ("`<plugin-root>` below is the kru plugin directory: the one that holds `skills/`, "
              "`references/` and `hooks/`.\n\n")
 
-# the fx target (--target fx), rules from fx v0.0.18 (vercel-labs/fx at that tag; every mapping is
+# the fx target (--target fx), rules from fx v0.0.20 (vercel-labs/fx at that tag; every mapping is
 # explained, with its source line, in codex/PORTING.md -> The fx build). fx's built-in tools are
 # glob_files, grep_files, read_file, write_file, edit_file, web_fetch, web_search, shell, install_skill,
 # subagent, ask_user_question and read_tool_result, plus skill, capability_search, mcp_select_tool and
@@ -189,14 +190,42 @@ MODEL_EFFORTS = {
     KIMI: {"low", "high", "max"},
     KIMI_K3: {"low", "high", "max"},
 }
+# fx v0.0.20 supports Google AI Ultra (`fx login google` + `fx acp --provider google`), where the
+# fixed plan-route catalog (src/gateway/google_gemini_models.zig) serves bare Gemini 4 model ids.
+# The same bare ids also match `google/gemini-4-*` on AI Gateway via fuzzyModelScore's `/` match.
+FX_HYDROGEN = "gemini-4-hydrogen"
+FX_NEON = "gemini-4-neon"
+FX_CARBON = "gemini-4-carbon"
+FX_ALLOWED = {FX_HYDROGEN, FX_NEON, FX_CARBON}
+FX_KIND_MODEL = {
+    "Deep engineering and UI builders": FX_HYDROGEN,
+    "Test writer and code reviewer": FX_NEON,
+    "Planning and architecture review": FX_NEON,
+    "Visual review and lighter repeated work": FX_CARBON,
+}
+FX_MODEL_EFFORTS = {
+    FX_HYDROGEN: {"low", "medium", "high", "xhigh"},
+    FX_NEON: {"low", "medium", "high", "xhigh"},
+    FX_CARBON: {"low", "medium", "high"},
+}
 EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
+def active_allowed():
+    return FX_ALLOWED if TARGET == "fx" else MODELS_ALL
+
+def active_efforts():
+    return FX_MODEL_EFFORTS if TARGET == "fx" else MODEL_EFFORTS
+
+def active_model(kind, by_tier):
+    return FX_KIND_MODEL.get(kind) if TARGET == "fx" else by_tier.get("*")
+
 def accepted_list(model):
-    return ", ".join(sorted(MODEL_EFFORTS[model], key=EFFORT_ORDER.index))
+    return ", ".join(sorted(active_efforts()[model], key=EFFORT_ORDER.index))
 
 def effort_problem(seat, model, effort):
     """a line when the effort is not one its model accepts, else None."""
-    if effort and model in MODEL_EFFORTS and effort not in MODEL_EFFORTS[model]:
+    efforts = active_efforts()
+    if effort and model in efforts and effort not in efforts[model]:
         return f"agents/{seat}.md: effort {effort!r} is not one {model} accepts ({accepted_list(model)})"
     return None
 
@@ -206,11 +235,12 @@ def resolve_effort(seat, model, pin):
     ReasoningEffort value or nothing the model accepts sits at or above it."""
     if not pin:
         return None, None
+    efforts = active_efforts()
     if pin not in EFFORT_ORDER:
         die(f"agents/{seat}.md: effort {pin!r} is not a ReasoningEffort value; {model} accepts {accepted_list(model)}")
-    if pin in MODEL_EFFORTS[model]:
+    if pin in efforts[model]:
         return pin, None
-    above = [e for e in EFFORT_ORDER[EFFORT_ORDER.index(pin):] if e in MODEL_EFFORTS[model]]
+    above = [e for e in EFFORT_ORDER[EFFORT_ORDER.index(pin):] if e in efforts[model]]
     if not above:
         die(f"{effort_problem(seat, model, pin)}, and none at or above it")
     return above[0], f"agents/{seat}.md: effort {pin!r} -> {above[0]!r} ({model} accepts {accepted_list(model)})"
@@ -226,12 +256,13 @@ def table_problems():
 
 def seat_model(seat, fm):
     """(model, reasoning effort or None, build line or None) for a seat, from its kind and its effort pin."""
+    allowed = active_allowed()
     for kind, names, by_tier in MODEL_TABLE:
         if seat in names:
-            model = by_tier.get("*")
+            model = active_model(kind, by_tier)
             if not model:
                 die(f"agents/{seat}.md: kind {kind!r} of MODEL_TABLE has no model for any tier")
-            if model not in ALLOWED:
+            if model not in allowed:
                 die(f"agents/{seat}.md: kind {kind!r} of MODEL_TABLE is on {model}, which is not an allowed model")
             effort, line = resolve_effort(seat, model, fm.get("effort") or None)
             return model, effort, line
@@ -273,6 +304,10 @@ def die(msg):
 
 if MODELS_ALL != set(MODEL_EFFORTS):
     die(f"MODEL_EFFORTS lists {sorted(MODEL_EFFORTS)} but ALLOWED has {sorted(MODELS_ALL)}")
+if FX_ALLOWED != set(FX_MODEL_EFFORTS):
+    die(f"FX_MODEL_EFFORTS lists {sorted(FX_MODEL_EFFORTS)} but FX_ALLOWED has {sorted(FX_ALLOWED)}")
+if set(FX_KIND_MODEL) != {kind for kind, _, _ in MODEL_TABLE}:
+    die(f"FX_KIND_MODEL kinds {sorted(FX_KIND_MODEL)} do not match MODEL_TABLE kinds")
 
 def split_fm(text, where):
     if not text.startswith("---\n"):
@@ -325,9 +360,10 @@ def rewrite_root(text, root):
 # model the seats pinned to that id run on
 OPUS, SONNET, HAIKU = "opus", "sonnet", "haiku"
 DOC_TIER_MODEL = {OPUS: DEEP, SONNET: GLM, HAIKU: GLM_FLASH}
+FX_DOC_TIER_MODEL = {OPUS: FX_NEON, SONNET: FX_HYDROGEN, HAIKU: FX_CARBON}
 
 def tier_model(tier):
-    return DOC_TIER_MODEL[tier]
+    return (FX_DOC_TIER_MODEL if TARGET == "fx" else DOC_TIER_MODEL)[tier]
 
 # ROSTER.md's model section pins seats to Claude ids by Claude tier, which is not how this build picks
 # a seat's model. the build swaps it, from its heading through the closing "Fable 5 is the premium
@@ -338,19 +374,22 @@ ROSTER_MODEL_START = "## Model tiers\n"
 ROSTER_MODEL_END = "Fable 5 is the premium tier"
 
 def roster_model_section():
+    efforts_map = active_efforts()
     rows = ["| seat kind | seats | model | efforts accepted |", "|---|---|---|---|"]
     for kind, names, by_tier in MODEL_TABLE:
-        model = by_tier["*"]
+        model = active_model(kind, by_tier)
         seats = ", ".join(f"`{s}`" for s in names)
-        efforts = " ".join(f"`{e}`" for e in sorted(MODEL_EFFORTS[model], key=lambda e: (EFFORT_ORDER.index(e) if e in EFFORT_ORDER else len(EFFORT_ORDER), e)))
+        efforts = " ".join(f"`{e}`" for e in sorted(efforts_map[model], key=lambda e: (EFFORT_ORDER.index(e) if e in EFFORT_ORDER else len(EFFORT_ORDER), e)))
         rows.append(f"| {kind} | {seats} | `{model}` | {efforts} |")
     carried = "`effort` of its agent profile" if TARGET == "fx" else "`model_reasoning_effort`"
+    which = "Gemini 4 model" if TARGET == "fx" else "gateway model"
+    source = ("`FX_KIND_MODEL` and `MODEL_TABLE`" if TARGET == "fx" else "`MODEL_TABLE`")
     return (ROSTER_MODEL_START + "\n"
-            "In this build every seat runs on the one gateway model of its seat kind, never a Claude model. "
+            f"In this build every seat runs on the one {which} of its seat kind, never a Claude model. "
             f"A seat's `effort:` carries over as {carried}, and the build rounds one its model "
             "does not accept up to the nearest value it does. The lead runs on the session's model.\n\n"
             + "\n".join(rows) + "\n\n"
-            "`MODEL_TABLE` in `scripts/build-codex.sh` of kru-codex, the repository that builds this plugin "
+            f"{source} in `scripts/build-codex.sh` of kru-codex, the repository that builds this plugin "
             "from kru, is the source of this table; kru-codex's README has the prices in its *Models* section.\n")
 
 def roster_models(text):
@@ -878,9 +917,8 @@ def put_agents_section(path, section):
         text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + section.rstrip("\n") + "\n"
     write(path, text)
 
-def install_fx(home):
-    home = Path(home).resolve()
-    fxh = home / ".fx"
+def install_fx(fxh, display_home=None):
+    fxh = Path(fxh).resolve()
     root, skills, agents = fxh / FX_SUPPORT_DIR, fxh / "skills", fxh / "agents"
     # every refusal before the first write: something in the way stops the install with the folders as they were
     taken = [agents / f.stem for f in sorted((REPO / "agents").glob("*.md"))]
@@ -923,7 +961,10 @@ def install_fx(home):
     print(f"  profiles  {n} in {agents}")
     print(f"  support   {root}")
     print(f"  rules     the kru section of {fxh / 'AGENTS.md'}")
-    print("fx reads these from its home, ~/.fx, or $FX_HOME when that is set; run fx with HOME set to " + str(home) + ".")
+    if display_home is not None:
+        print("fx reads these from its home, ~/.fx, or $FX_HOME when that is set; run fx with HOME set to " + str(display_home) + ".")
+    else:
+        print("fx reads these from $FX_HOME; run fx with FX_HOME set to " + str(fxh) + ".")
 
 def check_fx(out):
     out = Path(out)
@@ -1003,8 +1044,8 @@ def check_fx(out):
             ro = bool(READ_ONLY_SEAT.search(rewrite_models(one_line(fm["description"]))))
             if p.get("tools") != (FX_READ_ONLY_TOOLS if ro else FX_BUILDER_TOOLS):
                 fail(f"agents/{d.name}/profile.json: tools {p.get('tools')!r} is not the {'read-only' if ro else 'builder'} list")
-        if p.get("model") not in MODELS_ALL:
-            fail(f"agents/{d.name}/profile.json: model {p.get('model')!r} is not one of the five allowed models")
+        if p.get("model") not in FX_ALLOWED:
+            fail(f"agents/{d.name}/profile.json: model {p.get('model')!r} is not one of the allowed Gemini 4 models")
         if p.get("prompt") != "append":
             fail(f"agents/{d.name}/profile.json: prompt is not 'append'")
         pm = d / "prompt.md"
@@ -1068,6 +1109,7 @@ usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir
          <out-dir>                           skills/, agents/, kru/ and AGENTS.section.md in <out-dir>
          --install <home>                    skills into <home>/.fx/skills, profiles into <home>/.fx/agents,
                                              support files into <home>/.fx/kru, rules into <home>/.fx/AGENTS.md
+         --fx-home <dir>                     same install directly into <dir> (for when $FX_HOME is set)
          --check <dir>, --verify             scan an fx tree
 exit: 0 done, 1 failed (source tree, output path, --check problems), 64 bad flags or arguments
 """
@@ -1089,7 +1131,9 @@ def main(argv):
         what = "profiles" if fx else "roles"
         print(f"built kru {(REPO / 'VERSION').read_text().strip()} for {'fx' if fx else 'Codex'} into {argv[1]} ({n} {what})")
     elif len(argv) == 3 and argv[1] == "--install":
-        install_fx(argv[2]) if fx else install(argv[2])
+        install_fx(Path(argv[2]).resolve() / ".fx", display_home=Path(argv[2]).resolve()) if fx else install(argv[2])
+    elif len(argv) == 3 and argv[1] == "--fx-home" and fx:
+        install_fx(argv[2])
     elif len(argv) == 3 and argv[1] == "--check":
         check_fx(argv[2]) if fx else check(argv[2])
     elif len(argv) == 2 and argv[1] == "--verify":
