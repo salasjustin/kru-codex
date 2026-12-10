@@ -43,15 +43,14 @@ check "fx has no worklist tool, so the worklist names become plain words" '! gre
 check "a skill folder's own files travel with it" '[ "$(find "$root/skills" -type f | wc -l)" = "$(find "$out/kru/skills" -type f | wc -l)" ] && [ "$(find "$out/skills" -type f | wc -l)" = "$(find "$out/kru/skills" -type f | wc -l)" ]'
 check "the support folder holds the files the skills point at, and no hook is wired" '[ -f "$out/kru/references/routing.md" ] && [ -f "$out/kru/ROSTER.md" ] && [ -f "$out/kru/scripts/kru-store.sh" ] && [ ! -e "$out/hooks/hooks.json" ] && [ ! -e "$out/kru/hooks/hooks.json" ] && [ ! -e "$out/.codex-plugin" ]'
 
-# seats: one profile each, on the model of its kind, with the effort rounded as on Codex
+# seats: one profile each, on its Gemini 4 model (FX_KIND_MODEL), with effort checked against FX_MODEL_EFFORTS
 check "every seat is a profile folder with a profile.json and a prompt.md" '[ "$(ls "$out/agents" | wc -l | tr -d " ")" = "$(ls "$root/agents" | wc -l | tr -d " ")" ] && for s in $(ls "$out/agents"); do [ -f "$out/agents/$s/profile.json" ] && [ -f "$out/agents/$s/prompt.md" ] || exit 1; done'
 check "every profile name is one fx takes: lowercase letters, digits, - or _, up to 64" 'for s in $(ls "$out/agents"); do printf "%s" "$s" | grep -Eq "^[a-z0-9_-]{1,64}$" || exit 1; done'
 check "a profile sets only keys fx reads, and never a permission mode" 'for f in "$out"/agents/*/profile.json; do jq -e "(keys - [\"description\",\"model\",\"effort\",\"tools\",\"prompt\"]) == [] and has(\"description\") and .prompt == \"append\"" "$f" >/dev/null || exit 1; done'
 model_is() { jq -e --arg m "$2" '.model == $m' "$out/agents/$1/profile.json" >/dev/null; }
 effort_is() { if [ -z "$2" ]; then jq -e 'has("effort") | not' "$out/agents/$1/profile.json" >/dev/null; else jq -e --arg e "$2" '.effort == $e' "$out/agents/$1/profile.json" >/dev/null; fi; }
 deep_seats="better-auth-specialist chariot-specialist cloudflare-builder express-builder fly-platform-engineer go-fullstack-builder hono-builder nextjs-builder node-developer nowpayments-specialist paypal-specialist postgres-architect python-developer quickbooks-specialist react-router-builder sanity-builder sqlite-architect stripe-specialist sveltekit-builder tanstack-start-builder turso-specialist vercel-platform-engineer zapier-specialist zig-developer react-ui-builder svelte-ui-builder hono-ui-builder web-components-builder extension-builder motion-designer"
-glm_seats="code-reviewer test-writer"
-kimi_seats="planner architecture-reviewer"
+neon_seats="code-reviewer test-writer planner architecture-reviewer"
 light_seats="conversion-copywriter ux-auditor visual-reviewer accessibility-reviewer dispatch-auditor toolchain-engineer vercel-perf-optimizer"
 group_is() { # <model> <seats...>: every named seat has that one model, and no other profile does
   local m=$1; shift
@@ -60,12 +59,12 @@ group_is() { # <model> <seats...>: every named seat has that one model, and no o
   want=$(printf '%s\n' "$@" | sort | tr '\n' ' ')
   [ "$got" = "$want" ] || { echo "profiles on $m: $got"; return 1; }
 }
-check "the four seat kinds sit on their MODEL_TABLE models, as on Codex" 'group_is deepseek/deepseek-v4.1-flash $deep_seats && group_is zai/glm-5.3 $glm_seats && group_is moonshotai/kimi-k3.1-pro $kimi_seats && group_is zai/glm-5.3-flash $light_seats'
-check "no profile is on moonshotai/kimi-k3, a Claude model or any model outside the five allowed" '! grep -rlE "\"model\": \"(moonshotai/kimi-k3|anthropic/[^\"]*)\"" "$out/agents" | grep -q . && for f in "$out"/agents/*/profile.json; do case "$(jq -r .model "$f")" in deepseek/deepseek-v4.1-flash|zai/glm-5.3|zai/glm-5.3-flash|moonshotai/kimi-k3.1-pro|moonshotai/kimi-k3) ;; *) echo "$f"; exit 1;; esac; done'
-check "a pin the model takes carries over, one it does not rounds up, and none is invented" 'effort_is planner high && effort_is architecture-reviewer high && effort_is code-reviewer high && effort_is ux-auditor high && effort_is dispatch-auditor high && effort_is toolchain-engineer high && effort_is vercel-perf-optimizer high && effort_is react-ui-builder "" && effort_is test-writer ""'
-check "every profile's effort is one its model accepts" 'for f in "$out"/agents/*/profile.json; do e=$(jq -r ".effort // empty" "$f"); [ -n "$e" ] || continue; m=$(jq -r .model "$f"); case "$m:$e" in deepseek/deepseek-v4.1-flash:none|deepseek/deepseek-v4.1-flash:low|deepseek/deepseek-v4.1-flash:high|deepseek/deepseek-v4.1-flash:max|zai/glm-5.3:low|zai/glm-5.3:high|zai/glm-5.3:max|zai/glm-5.3-flash:low|zai/glm-5.3-flash:high|zai/glm-5.3-flash:max|moonshotai/kimi-k3.1-pro:low|moonshotai/kimi-k3.1-pro:high|moonshotai/kimi-k3.1-pro:max) ;; *) echo "$f: $m/$e"; exit 1;; esac; done'
-build_lines=$(fxb "$sandbox/lines" 2>&1 | grep "effort '"; rm -rf "$sandbox/lines")
-check "the build prints the same effort adjustments as the Codex one" '[ "$build_lines" = "$(bash "$build" "$sandbox/lines" 2>&1 | grep "effort '\''"; rm -rf "$sandbox/lines")" ] && [ "$(printf "%s\n" "$build_lines" | grep -c .)" -ge 3 ]' "$build_lines"
+check "the four seat kinds sit on their Gemini 4 models (hydrogen, neon, carbon)" 'group_is gemini-4-hydrogen $deep_seats && group_is gemini-4-neon $neon_seats && group_is gemini-4-carbon $light_seats'
+check "no profile is on a Claude model or any model outside the three Gemini 4 models" '! grep -rlE "\"model\": \"anthropic/[^\"]*\"" "$out/agents" | grep -q . && for f in "$out"/agents/*/profile.json; do case "$(jq -r .model "$f")" in gemini-4-hydrogen|gemini-4-neon|gemini-4-carbon) ;; *) echo "$f"; exit 1;; esac; done'
+check "a pin the model takes carries over unchanged (medium stays medium on Gemini 4), and none is invented" 'effort_is planner high && effort_is architecture-reviewer high && effort_is code-reviewer high && effort_is ux-auditor high && effort_is dispatch-auditor medium && effort_is toolchain-engineer medium && effort_is vercel-perf-optimizer medium && effort_is react-ui-builder "" && effort_is test-writer ""'
+check "every profile's effort is one its Gemini 4 model accepts" 'for f in "$out"/agents/*/profile.json; do e=$(jq -r ".effort // empty" "$f"); [ -n "$e" ] || continue; m=$(jq -r .model "$f"); case "$m:$e" in gemini-4-hydrogen:low|gemini-4-hydrogen:medium|gemini-4-hydrogen:high|gemini-4-hydrogen:xhigh|gemini-4-neon:low|gemini-4-neon:medium|gemini-4-neon:high|gemini-4-neon:xhigh|gemini-4-carbon:low|gemini-4-carbon:medium|gemini-4-carbon:high) ;; *) echo "$f: $m/$e"; exit 1;; esac; done'
+build_lines=$(fxb "$sandbox/lines" 2>&1 | grep "effort '" || true; rm -rf "$sandbox/lines")
+check "Gemini 4 accepts every current seat effort pin without rounding" '[ -z "$build_lines" ]' "$build_lines"
 ro='["read_file","grep_files","glob_files","shell","web_fetch","web_search","skill","capability_search","mcp_select_tool","read_tool_result"]'
 check "a review-only seat gets a tool list with no write_file, edit_file or subagent, and a builder every tool but subagent and ask_user_question" 'for s in code-reviewer architecture-reviewer ux-auditor visual-reviewer accessibility-reviewer; do jq -e --argjson ro "$ro" ".tools == \$ro" "$out/agents/$s/profile.json" >/dev/null || { echo "$s"; exit 1; }; done; jq -e ".tools == [\"*\",\"!subagent\",\"!ask_user_question\"]" "$out/agents/react-ui-builder/profile.json" >/dev/null && jq -e ".tools == [\"*\",\"!subagent\",\"!ask_user_question\"]" "$out/agents/test-writer/profile.json" >/dev/null && ! jq -r ".tools[]" "$out/agents/code-reviewer/profile.json" | grep -qE "write_file|edit_file|subagent|install_skill"'
 fx_ro=$(for f in "$out"/agents/*/profile.json; do jq -e ".tools[0] == \"read_file\"" "$f" >/dev/null && basename "$(dirname "$f")"; done | sort | tr "\n" " ")
@@ -103,16 +102,16 @@ mutate "a manual-only skill with no notice fails the check" "skills/kru-reflect:
 mutate "a skill dropped from the build fails the check" "skills differ from the source: ['kru-lead']" 'rm -rf skills/kru-lead'
 mutate "a profile that is not JSON fails the check" "agents/code-reviewer/profile.json: does not parse as JSON" 'printf "%s\n" "{ not json" > agents/code-reviewer/profile.json'
 mutate "a profile with a permission mode fails the check" "key fx would ignore or refuse: ['permission_mode']" 'jq ". + {permission_mode: \"full-access\"}" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
-mutate "a profile pinned off the model table fails the check" "agents/code-reviewer/profile.json: model 'moonshotai/kimi-k3' / effort 'high' is not the table's" 'jq ".model = \"moonshotai/kimi-k3\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
-mutate "a profile on a model outside the five fails the check" "agents/code-reviewer/profile.json: model 'zz/unlisted' is not one of the five allowed models" 'jq ".model = \"zz/unlisted\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
-mutate "a profile with an effort its model rejects fails the check" "effort 'medium' is not one zai/glm-5.3 accepts (low, high, max)" 'jq ".effort = \"medium\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
+mutate "a profile pinned off the model table fails the check" "agents/code-reviewer/profile.json: model 'gemini-4-carbon' / effort 'high' is not the table's" 'jq ".model = \"gemini-4-carbon\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
+mutate "a profile on a model outside Gemini 4 fails the check" "agents/code-reviewer/profile.json: model 'zz/unlisted' is not one of the allowed Gemini 4 models" 'jq ".model = \"zz/unlisted\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
+mutate "a profile with an effort its model rejects fails the check" "effort 'minimal' is not one gemini-4-neon accepts (low, medium, high, xhigh)" 'jq ".effort = \"minimal\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
 mutate "a reviewer that can write fails the check" "agents/code-reviewer/profile.json: tools" 'jq ".tools += [\"write_file\"]" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
 mutate "a builder that can dispatch fails the check" "agents/react-ui-builder/profile.json: tools" 'jq "del(.tools)" agents/react-ui-builder/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/react-ui-builder/profile.json'
 mutate "a profile with no description fails the check" "agents/code-reviewer/profile.json: needs a description" 'jq ".description = \"\"" agents/code-reviewer/profile.json > "$sandbox/x" && cp "$sandbox/x" agents/code-reviewer/profile.json'
 mutate "a profile folder missing fails the check" "profiles differ from the seats: ['test-writer']" 'rm -rf agents/test-writer'
 mutate "a prompt without the build mark fails the check" "agents/planner/prompt.md: missing, or without the build's first line" 'edit "1d" agents/planner/prompt.md'
 mutate "an instruction section that lost its end marker fails the check" "AGENTS.section.md: missing, or not between its two marker lines" 'edit "\$d" AGENTS.section.md'
-mutate "a ROSTER.md model row moved off its MODEL_TABLE model fails the check" "ROSTER.md: model section is not the one MODEL_TABLE gives" 'edit "s#^\(| Planning and architecture review | .*\)moonshotai/kimi-k3.1-pro#\1zai/glm-5.3#" kru/ROSTER.md'
+mutate "a ROSTER.md model row moved off its Gemini 4 model fails the check" "ROSTER.md: model section is not the one MODEL_TABLE gives" 'edit "s#^\(| Planning and architecture review | .*\)gemini-4-neon#\1gemini-4-carbon#" kru/ROSTER.md'
 mutate "a plugin-root path that resolves in the source but not in the build fails the check" "<plugin-root>/README.md exists in the source but not in the build" 'printf "%s\n" "see <plugin-root>/README.md" >> skills/kru-lead/SKILL.md'
 msg=$(fxb --check "$sandbox/other" 2>&1); c=$?
 check "--check of a folder that is not there exits 1 and names it" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -qF "$sandbox/other"' "exit $c [$msg]"
@@ -173,6 +172,13 @@ bhome="$sandbox/bhome"; mkdir -p "$bhome/.fx"; printf 'a\n<!-- kru-codex-build:e
 msg=$(fxb --install "$bhome" 2>&1); c=$?
 check "an AGENTS.md with a lone end marker stops the install with a message" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "section markers are not a start line followed by an end line"' "exit $c [$msg]"
 check "that refusal comes before any write: no skills, profiles or support folder, and the file as it was" '[ ! -e "$bhome/.fx/skills" ] && [ ! -e "$bhome/.fx/agents" ] && [ ! -e "$bhome/.fx/kru" ] && [ ! -e "$bhome/.fx/.kru-stage" ] && [ "$(cat "$bhome/.fx/AGENTS.md")" = "$(printf "a\n<!-- kru-codex-build:end -->\nb")" ]' "$(ls -A "$bhome/.fx")"
+
+# --fx-home installs directly into $FX_HOME without appending /.fx and leaves auth files untouched
+fxdir="$sandbox/custom-fx-home"
+mkdir -p "$fxdir"
+printf '{"access_token":"keep"}\n' > "$fxdir/google-auth.json"
+msg=$(fxb --fx-home "$fxdir" 2>&1)
+check "--fx-home installs directly into the given folder without appending .fx and preserves google-auth.json" '[ ! -e "$fxdir/.fx" ] && [ -f "$fxdir/google-auth.json" ] && [ "$(ls -d "$fxdir"/skills/kru-* | wc -l | tr -d " ")" = "$want" ] && [ -f "$fxdir/agents/code-reviewer/profile.json" ] && grep -q "$fxdir/kru/references/routing.md" "$fxdir/skills/kru-lead/SKILL.md" && printf "%s" "$msg" | grep -q "FX_HOME set to $fxdir"' "$msg"
 
 # exit codes: 64 for a bad --target, usage names the fx flags
 bash "$build" --target nope "$sandbox/t" >/dev/null 2>&1; c=$?

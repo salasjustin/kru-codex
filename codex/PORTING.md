@@ -198,12 +198,13 @@ The scripts then run unchanged on a transcript that has what they scan for. A sk
 
 ## The fx build
 
-`scripts/build-codex.sh --target fx` builds the same skills and seats for [fx](https://github.com/vercel-labs/fx), Vercel Labs' coding agent, which Sky runs as its third runtime. It is the same script and the same tables (`MODEL_TABLE`, `MODEL_EFFORTS`, the rewrite rules), so a seat or skill added upstream reaches both targets after one merge and a rebuild, and a seat with no place in `MODEL_TABLE` fails both builds. Source lines are in fx at tag `v0.0.18`, the version Sky pins, under `src/`. Unlike the Codex build, this one has been run against the real binary: see *What was run* below.
+`scripts/build-codex.sh --target fx` builds the same skills and seats for [fx](https://github.com/vercel-labs/fx), Vercel Labs' coding agent, which Sky runs as its third runtime. It is the same script and shares `MODEL_TABLE`'s four seat kinds, while mapping those seat kinds onto Gemini 4 models (`FX_KIND_MODEL`, `FX_MODEL_EFFORTS`) for fx v0.0.20's Google AI Ultra provider (`fx login google` + `fx acp --provider google`). A seat or skill added upstream reaches both targets after one merge and a rebuild, and a seat with no place in `MODEL_TABLE` fails both builds. Source lines are in fx at tag `v0.0.20` under `src/`.
 
 ```
 scripts/build-codex.sh --target fx <out-dir>       build the fx tree
 scripts/build-codex.sh --target fx --install <home> skills into <home>/.fx/skills, seats into <home>/.fx/agents,
                                                    support files into <home>/.fx/kru, rules into <home>/.fx/AGENTS.md
+scripts/build-codex.sh --target fx --fx-home <dir> same install directly into <dir> (for when $FX_HOME is set)
 scripts/build-codex.sh --target fx --check <dir>   the checks verify runs on an fx build
 scripts/build-codex.sh --target fx --verify        build into a temp dir, check it, remove it
 ```
@@ -220,7 +221,7 @@ fx loads no plugin. It reads skills from folders, agent profiles from folders an
 | `references/`, `ROSTER.md`, `SOURCES.md`, `TRACKER.md`, `PREFERENCES.md`, `scripts/kru-store.sh`, `scripts/kru-merge-lines.sh`, `scripts/asset/`, `hooks/*.sh`, `LICENSE`, `NOTICE`, `VERSION` | `<home>/.fx/kru/` | What the skills point at. The hook scripts are there so the paths resolve; nothing runs them. |
 | the hook rules | the kru section of `<home>/.fx/AGENTS.md`, between `<!-- kru-codex-build:start -->` and `<!-- kru-codex-build:end -->` | fx follows `~/.fx/AGENTS.md` (`README.md:85`). The install replaces the section, appends it when it is not there and leaves the rest of the file. |
 
-`<home>` is the folder fx treats as home: fx's folder is `$FX_HOME`, or `~/.fx` when that is unset (`main.zig`, the `FX_HOME` handling). Sky's fx run starts `fx acp` with the run's own environment (`runner.mjs`, `runFxSession`), so with no `FX_HOME` the folder is `$HOME/.fx` and the install's `<home>` is `$HOME`.
+`<home>` is the folder fx treats as home: fx's folder is `$FX_HOME`, or `~/.fx` when that is unset (`core/shared/profile_paths.zig`). When Sky sets `FX_HOME` (for example to deliver `google-auth.json`), install directly into it with `--fx-home "${FX_HOME:-$HOME/.fx}"`.
 
 ### Skills
 
@@ -260,7 +261,7 @@ One tool, `subagent`, does what `spawn_agent`, `send_input`, `wait_agent` and `c
 
 A profile's keys are `description` (required), `model`, `effort`, `permission_mode`, `tools`, `mcp_servers` and `prompt` (`append` or `replace`), and a name is lowercase letters, digits, `-` or `_` up to 64 (`profiles.zig:168`, `:197`). The build writes `description`, `model`, `effort`, `tools` and `prompt`.
 
-- **Model and effort.** The model is the one `MODEL_TABLE` gives the seat's kind. `effort` is a string fx accepts when it is letters, digits, `-`, `_` or `.`, or `auto` (`core/shared/types.zig:3002-3070`), so fx itself rejects nothing that matters here; what rejects an effort is the model behind the gateway. The build therefore rounds against `MODEL_EFFORTS` exactly as the Codex build does, and prints the same lines.
+- **Model and effort.** Each seat kind maps through `FX_KIND_MODEL` onto one of the three Gemini 4 models in fx v0.0.20's Google plan-route catalog (`gateway/google_gemini_models.zig`): `gemini-4-hydrogen` (`low`, `medium`, `high`, `xhigh`) for deep engineering and UI builders, `gemini-4-neon` (`low`, `medium`, `high`, `xhigh`) for planning, architecture review, test writing and code review, and `gemini-4-carbon` (`low`, `medium`, `high`) for visual review and lighter repeated work. Bare Gemini 4 ids match `--provider google` directly and also match `google/gemini-4-*` on AI Gateway via `core/subagent/model_score.zig` (`fuzzyModelScore`'s `/` suffix bonus). Every current seat's `effort:` pin is accepted natively by its Gemini 4 model, including `medium`.
 - **`permission_mode`** is `ask`, `auto` or `full-access` (`types.zig:2952-2975`). None of them is read-only, and a repository's own profile cannot set one (`profiles.zig:224-229`), so the build sets none: a seat runs under the mode of the session that started it, which in Sky is `--ask`.
 - **Tools.** `tools` decides the seat's tools; `*` is every tool and `!name` removes one (`profiles.zig:253-298`). A builder is `["*", "!subagent", "!ask_user_question"]`: a seat never dispatches and has no user to ask. The five seats the Codex build gives a read-only sandbox (`code-reviewer`, `architecture-reviewer`, `ux-auditor`, `visual-reviewer`, `accessibility-reviewer`) get `read_file`, `grep_files`, `glob_files`, `shell`, `web_fetch`, `web_search`, `skill`, `capability_search`, `mcp_select_tool` and `read_tool_result`: no `write_file`, `edit_file`, `install_skill` or `subagent`. `shell` stays because a reviewer runs the tests, so this is not a sandbox: the seat's prompt adds that it writes no file and runs no command that changes one.
 - **MCP.** `mcp_servers` is left out, so a seat has its parent's servers (`profiles.zig` `allowsMcpServer`).
@@ -268,7 +269,7 @@ A profile's keys are `description` (required), `model`, `effort`, `permission_mo
 
 ### Hooks
 
-fx has four lifecycle points, `PreToolUse`, `Stop`, `PostTurnEnd` and `AttentionRequired` (`core/hooks/definitions.zig:3-60`). Handlers register through `Runtime.registerPreToolUse` and the matching calls (`core/hooks/runtime.zig:67-125`), and the only callers outside the tests are fx's built-in providers (`builtins/hooks.zig`, a terminal-multiplexer status report) and the embedding API, whose `hooks` option is read-only: it observes model calls, tools and approvals (`CHANGELOG.md`, the libfx hooks entry). No settings file, flag or environment variable adds a hook command, so none of kru's can run. Every one is therefore missing on fx:
+fx v0.0.20 added a full user-hook host (`core/hooks_host/loader.zig`, `hooks/event.zig`, wired into `acp/server.zig` and `acp/prompt.zig`) that loads `$FX_HOME/hooks.json` and `.fx/hooks.json` across 24 lifecycle events (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`, etc.). Every hook file requires its `hooksSha256` to be approved in `$FX_HOME/hooks-trust.json` (`core/hooks_host/trust.zig` `decide`), and profile `hooks.json` must be owner-writable only (`0600`). kru's hooks are not yet wired into `$FX_HOME/hooks.json` (planned follow-up); until then, the rules stay in `AGENTS.md`:
 
 | kru hook | what it did | on fx |
 |---|---|---|
