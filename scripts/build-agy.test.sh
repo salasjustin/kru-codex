@@ -2,8 +2,8 @@
 # tests for the Antigravity target of build-codex.sh (--target agy): the tree is repeatable and
 # flat, every seat is in the frontmatter shape Antigravity 1.5.27 validates, the tool and model maps
 # hold, hooks.json is a named hook set, a skill body over 24,000 bytes cannot ship, and the check
-# catches what the build must never leave. there is no antigravity binary here: the validate arm is
-# tested against a stand-in on PATH. run: bash scripts/build-agy.test.sh
+# catches what the build must never leave. the validate arm is tested against an agy stand-in put
+# first on PATH. run: bash scripts/build-agy.test.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -43,14 +43,14 @@ check "reflect and text-fix say they need a Claude Code session and stop there" 
 
 # seats: the frontmatter Antigravity validates, with kru's effort and cacheTtl passed through
 seat_head() { sed -n '2,/^---$/p' "$1" | sed '$d'; }
-check "a read-only seat is name, description, a tools list, subagent, mainAgent, a model tier, effort and cacheTtl" '[ "$(seat_head "$out/agents/code-reviewer.md" | grep -v "^description:")" = "$(printf "%s\n" "name: code-reviewer" "tools:" "  - read_file" "  - grep_files" "  - run_command" "  - search_web" "subagent: true" "mainAgent: false" "model: pro" "effort: high" "experimental:" "  cacheTtl: \"1h\"")" ]' "$(seat_head "$out/agents/code-reviewer.md" | grep -v '^description:')"
+check "a read-only seat is name, description, a tools list, subagent, mainAgent, a model tier, effort and cacheTtl" '[ "$(seat_head "$out/agents/code-reviewer.md" | grep -v "^description:")" = "$(printf "%s\n" "name: code-reviewer" "tools:" "  - read_file" "  - grep_files" "  - run_command" "  - read_url_content" "subagent: true" "mainAgent: false" "model: pro" "effort: high" "experimental:" "  cacheTtl: \"1h\"")" ]' "$(seat_head "$out/agents/code-reviewer.md" | grep -v '^description:')"
 check "a seat with no tools line gets none, so it keeps every tool" '! seat_head "$out/agents/react-ui-builder.md" | grep -q "^tools:" && seat_head "$out/agents/react-ui-builder.md" | grep -q "^subagent: true$" && seat_head "$out/agents/react-ui-builder.md" | grep -q "^mainAgent: false$"'
 check "every seat is subagent true and mainAgent false, on pro or flash, and none keeps a Claude model id" '[ "$(grep -l "^subagent: true$" "$out"/agents/*.md | wc -l | tr -d " ")" = "$seats" ] && [ "$(grep -l "^mainAgent: false$" "$out"/agents/*.md | wc -l | tr -d " ")" = "$seats" ] && ! grep -q "^model: claude" "$out"/agents/*.md && [ "$(grep -h "^model: " "$out"/agents/*.md | grep -cE "^model: (pro|flash)$")" = "$seats" ]' "$(grep -h '^model: ' "$out"/agents/*.md | sort | uniq -c)"
 opus=$(grep -l '^model: claude-opus' "$root"/agents/*.md | wc -l | tr -d ' ')
 light=$(grep -lE '^model: claude-(sonnet|haiku)' "$root"/agents/*.md | wc -l | tr -d ' ')
 check "the opus seats are pro and the sonnet and haiku seats flash" '[ "$(grep -l "^model: pro$" "$out"/agents/*.md | wc -l | tr -d " ")" = "$opus" ] && [ "$(grep -l "^model: flash$" "$out"/agents/*.md | wc -l | tr -d " ")" = "$light" ] && grep -q "^model: flash$" "$out/agents/dispatch-auditor.md" && grep -q "^model: flash$" "$out/agents/test-writer.md"' "opus $opus light $light"
 check "effort and cacheTtl pass through for every seat that has them" 'for f in "$root"/agents/*.md; do n=$(basename "$f"); [ "$(grep -c "^effort: " "$f")" = "$(grep -c "^effort: " "$out/agents/$n")" ] && [ "$(grep -c "cacheTtl" "$f")" = "$(grep -c "cacheTtl" "$out/agents/$n")" ] || { echo "$n"; exit 1; }; done'
-check "no seat's tools names anything outside the Antigravity list" 'for f in "$out"/agents/*.md; do for t in $(seat_head "$f" | sed -n "/^tools:/,/^[a-zA-Z]/p" | grep "^  - " | sed "s/^  - //"); do case $t in read_file|write_file|edit_file|run_command|grep_files|search_web|invoke_subagent|notebook_edit|replace_file_content|write_to_file) ;; *) echo "$f: $t"; exit 1;; esac; done; done'
+check "no seat's tools names anything outside the Antigravity list" 'for f in "$out"/agents/*.md; do for t in $(seat_head "$f" | sed -n "/^tools:/,/^[a-zA-Z]/p" | grep "^  - " | sed "s/^  - //"); do case $t in read_file|write_file|edit_file|run_command|grep_files|search_web|read_url_content|invoke_subagent|notebook_edit|replace_file_content|write_to_file) ;; *) echo "$f: $t"; exit 1;; esac; done; done'
 
 # the maps, from a copy of the source with seats written to hit each branch
 src="$sandbox/src"; mkdir -p "$src"
@@ -66,10 +66,10 @@ msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/maps" 2>&1); c=$
 mod() { sed -n 's/^model: //p' "$sandbox/maps/agents/$1.md"; }
 check "a Claude model id becomes a tier: sonnet -> flash, haiku -> flash, an id Antigravity lacks or none -> inherit, a tier stays" '[ "$c" -eq 0 ] && [ "$(mod stripe-specialist)" = flash ] && [ "$(mod zig-developer)" = flash ] && [ "$(mod paypal-specialist)" = inherit ] && [ "$(mod node-developer)" = inherit ] && [ "$(mod python-developer)" = pro ] && [ "$(mod express-builder)" = inherit ] && [ "$(mod cloudflare-builder)" = pro ]' "exit $c: $msg"
 tools_of() { seat_head "$sandbox/maps/agents/$1.md" | sed -n '/^tools:/,/^[a-z]*:/p' | grep '^  - ' | sed 's/^  - //' | tr '\n' ' '; }
-check "tool names map: Read Write Edit Bash Grep WebSearch WebFetch Agent NotebookEdit, with no repeat, and Glob, Skill and mcp__ tools dropped" '[ "$(tools_of hono-builder)" = "read_file write_file edit_file run_command grep_files search_web invoke_subagent notebook_edit " ]' "[$(tools_of hono-builder)]"
+check "tool names map: Read Write Edit Bash Grep WebSearch WebFetch Agent NotebookEdit, with no repeat, and Glob, Skill and mcp__ tools dropped" '[ "$(tools_of hono-builder)" = "read_file write_file edit_file run_command grep_files search_web read_url_content invoke_subagent notebook_edit " ]' "[$(tools_of hono-builder)]"
 check "the built tree with those seats passes its own check" 'bash "$src/scripts/build-codex.sh" --target agy --check "$sandbox/maps" >/dev/null 2>&1'
-check "a backticked Claude tool name in prose becomes its Antigravity name, and the dispatch tool is invoke_subagent" '! grep -rq "\`Agent\`\|\`Bash\`\|\`Read\`\|\`WebFetch\`" "$out/skills/lead" "$out/agents" && grep -q "\`invoke_subagent\`" "$out/skills/lead/SKILL.md" && grep -q "\`run_command\`" "$out/skills/sky/SKILL.md"'
-check "Claude Code's own surfaces keep their words: a skill about its CLI is not rewritten" 'grep -q "\`Bash\`\|session_id" "$out/skills/claude-code-delegation/SKILL.md"'
+check "a backticked Claude tool name in prose becomes its Antigravity name, and the dispatch tool is invoke_subagent" '! grep -rq "\`Agent\`\|\`Bash\`\|\`Read\`\|\`WebFetch\`" "$out/skills/lead" "$out/agents" && grep -q "\`invoke_subagent\`" "$out/skills/lead/SKILL.md"'
+check "Claude Code's own surfaces keep their words: a skill about its CLI, Sky's approvalPolicy and Go's rand Read are not rewritten" 'grep -q "\`Bash\`\|session_id" "$out/skills/claude-code-delegation/SKILL.md" && grep -q "A bare \`Bash\`" "$out/skills/sky/SKILL.md" && grep -q "removes \`Read\`" "$out/skills/go/reference/versions.md"'
 check "a payload key named in prose is Antigravity's, and CLAUDE_PLUGIN_ROOT is gone" '! grep -rq "CLAUDE_PLUGIN_ROOT" "$out/skills" "$out/agents" "$out/references" && ! grep -rqE "\b(tool_input|transcript_path|hook_event_name|stop_hook_active)\b" "$out/agents" "$out/references"'
 check "Claude-only passages say what differs: no SubagentStop, and the model section is the tier table" 'grep -q "Antigravity has no \`SubagentStop\` event" "$out/agents/dispatch-auditor.md" && grep -q "Antigravity takes three model tiers" "$out/ROSTER.md" && ! grep -q "claude-opus-5-5" "$out/ROSTER.md" && grep -q "log-return\.sh. is not wired" "$out/ROSTER.md"'
 check "the support files the skills point at are in the tree" '[ -f "$out/references/routing.md" ] && [ -f "$out/ROSTER.md" ] && [ -f "$out/scripts/kru-store.sh" ] && [ -f "$out/hooks/agy-adapter.sh" ] && [ -f "$out/hooks/codex-adapter.sh" ] && [ -f "$out/hooks/require-lead.sh" ] && [ -z "$(find "$out" -name "*.test.sh")" ]'
@@ -96,6 +96,8 @@ check "a skill body of 24001 bytes fails the build, names the skill and the size
 rm -rf "$src/skills/zz-big"
 warn=$(agy "$sandbox/warn" 2>&1)
 check "the skills known to be over today build with a warning each, and are the five KRU-129 is splitting" 'for s in lead sky setup turborepo cloudflare; do printf "%s" "$warn" | grep -q "warning: skills/$s/SKILL.md: body is [0-9]* bytes" || exit 1; done; [ "$(printf "%s\n" "$warn" | grep -c "^build-codex: warning: ")" = 5 ]' "$warn"
+agy "$sandbox/streams" 2>"$sandbox/stderr" >"$sandbox/stdout"
+check "the over-cap warnings go to stderr and none reach stdout, where the build prints its result" '[ "$(grep -c "^build-codex: warning: " "$sandbox/stderr")" = 5 ] && ! grep -q "warning" "$sandbox/stdout" && grep -q "^built kru " "$sandbox/stdout"' "stderr: $(cat "$sandbox/stderr") stdout: $(cat "$sandbox/stdout")"
 sed -i 's/^AGY_OVER_CAP = {/AGY_OVER_CAP = {"tdd", /' "$src/scripts/build-codex.sh"
 msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/stale" 2>&1); c=$?
 check "a listed skill that fits again fails the build, so the list only shrinks" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "remove .tdd. from AGY_OVER_CAP"' "exit $c: $msg"
@@ -149,26 +151,26 @@ check "--target agy --check of a Codex tree is refused as not an agy tree" '[ "$
 msg=$(bash "$build" --target fx --check "$out" 2>&1); c=$?
 check "the fx --check refuses an agy tree" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is not an fx tree"' "exit $c [$msg]"
 
-# antigravity's own validator: skipped with a note when there is no binary, run strictly when there is
+# antigravity's own validator: skipped with a note when there is no binary, run on errors only when there is
 mkdir -p "$sandbox/bin"
-if ! command -v antigravity >/dev/null 2>&1; then
+if ! command -v agy >/dev/null 2>&1 && ! command -v antigravity >/dev/null 2>&1; then
   msg=$(agy --check "$out" 2>&1); c=$?
-  check "with no antigravity binary the validate arm is skipped with a printed note, and the check passes" '[ "$c" -eq 0 ] && printf "%s" "$msg" | grep -q "antigravity plugin validate: skipped, no antigravity binary on PATH"' "exit $c [$msg]"
+  check "with no antigravity binary the validate arm is skipped with a printed note, and the check passes" '[ "$c" -eq 0 ] && printf "%s" "$msg" | grep -q "antigravity plugin validate: skipped, no agy or antigravity binary on PATH"' "exit $c [$msg]"
 fi
-fake() { # <exit code> <stdout> — an antigravity stand-in that logs its arguments
-  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/calls"\nprintf "%%s\\n" %q\nexit %s\n' "$sandbox" "$2" "$1" > "$sandbox/bin/antigravity"
-  chmod +x "$sandbox/bin/antigravity"
+fake() { # <exit code> <stdout> — an agy stand-in that logs its arguments
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/calls"\nprintf "%%s\\n" %q\nexit %s\n' "$sandbox" "$2" "$1" > "$sandbox/bin/agy"
+  chmod +x "$sandbox/bin/agy"
 }
-fake 0 '{"errors":[],"warnings":[]}'
+fake 0 '{"findings":[{"severity":"warning","file":"skills/lead/SKILL.md","message":"the body is 43334 bytes"}]}'
 msg=$(PATH="$sandbox/bin:$PATH" agy --check "$out" 2>&1); c=$?
-check "with the binary on PATH, --check runs plugin validate <dir> --strict --json and passes on a clean answer" '[ "$c" -eq 0 ] && grep -qxF "plugin validate $out --strict --json" "$sandbox/calls" && printf "%s" "$msg" | grep -q "antigravity plugin validate: ok"' "exit $c [$msg] calls: $(cat "$sandbox/calls" 2>/dev/null)"
-fake 1 '{"errors":["skill lead: body over 24000 bytes"]}'
+check "with the binary on PATH, --check runs plugin validate <dir> --json and passes on an answer with warnings only" '[ "$c" -eq 0 ] && grep -qxF "plugin validate $out --json" "$sandbox/calls" && printf "%s" "$msg" | grep -q "antigravity plugin validate: ok"' "exit $c [$msg] calls: $(cat "$sandbox/calls" 2>/dev/null)"
+fake 1 '{"findings":[{"severity":"error","message":"skill lead: body over 24000 bytes"}]}'
 msg=$(PATH="$sandbox/bin:$PATH" agy --check "$out" 2>&1); c=$?
 check "a validator exit 1 fails the check and carries its message" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "antigravity plugin validate: exit 1" && printf "%s" "$msg" | grep -q "body over 24000 bytes"' "exit $c [$msg]"
-fake 0 '{"errors":["a problem"]}'
+fake 0 '{"findings":[{"severity":"error","message":"a problem"}]}'
 msg=$(PATH="$sandbox/bin:$PATH" agy --check "$out" 2>&1); c=$?
 check "a validator that exits 0 but reports an error still fails the check" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "antigravity plugin validate: exit 0"' "exit $c [$msg]"
-rm -f "$sandbox/bin/antigravity"
+rm -f "$sandbox/bin/agy"
 
 # the install
 home="$sandbox/home"

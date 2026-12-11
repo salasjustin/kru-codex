@@ -155,7 +155,7 @@ AGY_TOOL_NAMES = {
     "Write": "`write_file`",
     "Read": "`read_file`",
     "Grep": "`grep_files`",
-    "WebFetch": "`search_web`",
+    "WebFetch": "`read_url_content`",
     "WebSearch": "`search_web`",
     "NotebookEdit": "`notebook_edit`",
 }
@@ -165,9 +165,11 @@ AGY_CLAUDE_ONLY = set(AGY_TOOL_NAMES)
 AGY_FIELD_NAMES = [("session_id", "conversationId"), ("stop_hook_active", "continuationActive"),
                    ("tool_name", "toolCall.name"), ("tool_input", "toolCall.args"),
                    ("transcript_path", "transcriptPath"), ("hook_event_name", "hookEventName")]
-# these skills are about Claude Code's own surfaces (its CLI output, its evals, its changelog), where
-# its names are the subject, so the agy rules skip them as they skip the Cloudflare ones
-AGY_OWN_VOCABULARY = OWN_VOCABULARY + ("skills/claude-code-delegation/", "skills/eval-review/", "skills/update/")
+# these skills are about Claude Code's own surfaces (its CLI output, its evals, its changelog, the
+# approvalPolicy Sky's Claude Code runs read), where its names are the subject, so the agy rules skip
+# them as they skip the Cloudflare ones. go's versions.md names math/rand/v2's `Read`, a Go function
+AGY_OWN_VOCABULARY = OWN_VOCABULARY + ("skills/claude-code-delegation/", "skills/eval-review/", "skills/update/",
+                                       "skills/sky/", "skills/go/reference/versions.md")
 # what really differs from Claude Code, by file: a passage that names an event or file Antigravity
 # has no counterpart for. every pair must be found in its file or the build stops, so an upstream edit
 # that moves a passage is noticed instead of shipping the Claude wording
@@ -1500,28 +1502,33 @@ def check_agy(out):
             path = m.group(1).rstrip(".")
             if (REPO / path).exists() and not (out / path).exists():
                 fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
-    # Antigravity's own validator reads the tree offline and needs no sign-in; the sandbox and CI have none
-    agy = shutil.which("antigravity")
-    note = "antigravity plugin validate: skipped, no antigravity binary on PATH"
+    # Antigravity's own validator reads the tree offline and needs no sign-in; the sandbox and CI have none.
+    # not --strict: that fails on warnings, and the AGY_OVER_CAP bodies are warnings there, already held above.
+    # HOME is a throwaway so the run never reads or writes the user's ~/.gemini
+    agy = shutil.which("agy") or shutil.which("antigravity")
+    note = "antigravity plugin validate: skipped, no agy or antigravity binary on PATH"
     if agy:
         try:
-            r = subprocess.run([agy, "plugin", "validate", str(out), "--strict", "--json"],
-                               capture_output=True, text=True, timeout=300)
+            with tempfile.TemporaryDirectory() as home:
+                r = subprocess.run([agy, "plugin", "validate", str(out), "--json"], capture_output=True,
+                                   text=True, timeout=300, env={**os.environ, "HOME": home})
             try:
                 data = json.loads(r.stdout)
             except ValueError:
                 data = None
-            if r.returncode != 0 or (isinstance(data, dict) and (data.get("errors") or data.get("valid") is False)):
+            findings = data.get("findings") if isinstance(data, dict) else None
+            errors = [x for x in findings or [] if isinstance(x, dict) and x.get("severity") == "error"]
+            if r.returncode != 0 or errors:
                 fail(f"antigravity plugin validate: exit {r.returncode}: {(r.stdout + r.stderr).strip()[:1500]}")
             note = "antigravity plugin validate: ok"
         except (OSError, subprocess.SubprocessError) as e:
             fail(f"antigravity plugin validate: could not run: {e}")
+    for line in known:
+        print(f"build-codex: warning: {line}", file=sys.stderr)
     if bad:
         print("\n".join(sorted(set(bad))))
         print(f"build-codex: {len(set(bad))} problem(s)")
         sys.exit(1)
-    for line in known:
-        print(f"build-codex: warning: {line}", file=sys.stderr)
     print(f"build-codex: {note}")
     print(f"build-codex: ok, agy ({len(built)} skills, {len(seat_files)} seats, {commands} hook commands)")
 
@@ -1543,8 +1550,8 @@ usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir
                                              run-scoped HOME (no workspace .agents layout), never the shared
                                              ~/.gemini of a machine where OpenBot bots run
          --check <dir>, --verify             scan an agy tree (--check finds one by its marker, so --target
-                                             is optional there); runs `antigravity plugin validate` when
-                                             that binary is on PATH
+                                             is optional there); runs `agy plugin validate` when an agy
+                                             or antigravity binary is on PATH
 exit: 0 done, 1 failed (source tree, output path, --check problems), 64 bad flags or arguments
 """
 

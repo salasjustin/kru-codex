@@ -94,6 +94,13 @@ posted s3r read_file "$(jq -nc --arg p "$root/skills/lead/SKILL.md" '{AbsolutePa
 run PreToolUse require-lead "$(edit_call s3r)"
 report "a read_file of skills/lead/SKILL.md, wired as hooks.json wires it, loads the contract" "$([ -f "$agyb/hooks.json" ] && [ "$c1" -eq 0 ] && [ -z "$o1" ] && silent && echo true || echo false)" "exits $c1/$code [$o1] [$out]"
 
+# the live case above proves the read is wired; a read of any other file must leave the gate shut
+prompt s3n "start on the build"
+posted s3n read_file "$(jq -nc '{AbsolutePath:"/elsewhere/README.md"}')"
+posted s3n read_file "$(jq -nc --arg p "$root/skills/tdd/SKILL.md" '{AbsolutePath:$p}')"
+run PreToolUse require-lead "$(edit_call s3n)"
+report "a read_file of a file that is not a lead contract, one under the plugin root too, leaves the gate shut" "$([ -f "$agyb/hooks.json" ] && denied 'has not loaded the lead contract' && echo true || echo false)" "exit $code [$out]"
+
 prompt s4 "look around"
 run PreToolUse require-lead "$(bash_call s4 "git status")"
 c1=$code; o1=$out
@@ -178,6 +185,23 @@ run Stop nudge-audit "$(payload Stop l1 '{"continuationActive":false}')"
 report "the same dispatch count is not nudged twice" "$(silent && echo true || echo false)" "exit $code [$out]"
 run Stop nudge-audit "$(payload Stop l3 '{"continuationActive":false}')"
 report "a session with no dispatches stops in silence" "$(silent && echo true || echo false)" "exit $code [$out]"
+
+# a Stop that is itself a continuation must not be nudged again; l4 has an un-nudged dispatch, and the
+# plain Stop after it proves the ledger is live
+run PostToolUse log-dispatch "$(tool PostToolUse l4 invoke_subagent '{"SubagentName":"better-auth-specialist","Prompt":"wire the session cookie","Description":"auth"}')"
+run Stop nudge-audit "$(payload Stop l4 '{"continuationActive":true,"fullyIdle":true}')"
+report "a Stop with continuationActive true reaches the hook as stop_hook_active, which does not nudge again" "$(silent && echo true || echo false)" "exit $code [$out]"
+run Stop nudge-audit "$(payload Stop l4 '{"continuationActive":false}')"
+report "the same ledger nudges once the stop is not a continuation" "$(printf '%s' "$out" | jq -e '.decision == "continue"' >/dev/null 2>&1 && echo true || echo false)" "exit $code [$out]"
+
+# mutation: a copy of the hooks with the continuationActive mapping removed nudges the same Stop, so the l4 case can go red
+mplug="$sandbox/mplug"; mkdir -p "$mplug"; cp -R "$root/hooks" "$root/scripts" "$mplug/"
+sed -i 's/stop_hook_active: (\.continuationActive \/\/ false)/stop_hook_active: false/' "$mplug/hooks/agy-adapter.sh"
+run PostToolUse log-dispatch "$(tool PostToolUse l5 invoke_subagent '{"SubagentName":"better-auth-specialist","Prompt":"wire the session cookie","Description":"auth"}')"
+adapter="$mplug/hooks/agy-adapter.sh"; rundir=$mplug
+run Stop nudge-audit "$(payload Stop l5 '{"continuationActive":true}')"
+adapter="$here/agy-adapter.sh"; rundir=$root
+report "mutation: without the continuationActive mapping a continuation Stop is nudged" "$(! cmp -s "$mplug/hooks/agy-adapter.sh" "$adapter" && printf '%s' "$out" | jq -e '.decision == "continue"' >/dev/null 2>&1 && echo true || echo false)" "exit $code [$out]"
 
 # --- SessionStart: output this adapter cannot map is dropped, never passed on or turned into {} ----------
 direct=$(printf '%s' "$(jq -nc --arg c "$cwd" '{session_id:"c1", source:"startup", cwd:$c, hook_event_name:"SessionStart"}')" | env -u KRU_HOME -u KRU_NO_LEAD_GATE HOME="$home" bash "$root/hooks/lead-first.sh" "$root")
