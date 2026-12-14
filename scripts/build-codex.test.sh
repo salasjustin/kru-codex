@@ -267,8 +267,38 @@ check "install resolves the plugin root to the install path" 'grep -q "$plugin/r
 check "install names the config entry and does not write it" 'printf "%s" "$msg" | grep -q "plugins.\"kru@kru\"" && ! grep -q plugins "$home/config.toml"'
 check "install says the hooks need approving again after a changed build" 'printf "%s" "$msg" | grep -qi "approve the hooks again"'
 check "an installed tree passes the check" 'bash "$build" --check "$plugin" >/dev/null 2>&1'
-bash "$build" --install "$home" >/dev/null 2>&1
+msg=$(bash "$build" --install "$home" 2>&1)
 check "a second install is a no-op in effect" '[ "$(ls "$home"/agents/*.toml | wc -l | tr -d " ")" = "$(( $(ls "$root/agents" | wc -l) + 1 ))" ]'
+
+# the up-to-date fast path: an install whose tree is already there at this version writes nothing. a
+# sentinel inside the plugin tree is the proof: every build replaces that tree whole, so a sentinel
+# that survives means no build ran.
+printf 'x' > "$plugin/.sentinel"
+msg=$(bash "$build" --install "$home" 2>&1); c=$?
+check "a second install at the same version writes nothing and exits 0" '[ "$c" -eq 0 ] && [ -f "$plugin/.sentinel" ]' "exit $c [$msg]"
+check "it says the version is already installed and names --force" 'printf "%s" "$msg" | grep -q "kru .* is already installed" && printf "%s" "$msg" | grep -q -- "--force"' "$msg"
+check "the marker carries the version the tree was built from" 'grep -qx "version=$(cat "$root/VERSION")" "$plugin/.kru-codex-build"' "$(cat "$plugin/.kru-codex-build")"
+bash "$build" --install "$home" --force >/dev/null 2>&1; c=$?
+check "--force builds over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ]' "exit $c"
+bash "$build" --force >/dev/null 2>&1; c=$?
+check "--force without an install exits 64" '[ "$c" -eq 64 ]' "exit $c"
+
+# what the fast path must not skip: a role file gone, a stale role file of ours, a changed version
+printf 'x' > "$plugin/.sentinel"
+rm "$home/agents/code-reviewer.toml"
+bash "$build" --install "$home" >/dev/null 2>&1
+check "an install with a role file missing builds and puts it back" '[ -f "$home/agents/code-reviewer.toml" ] && [ ! -e "$plugin/.sentinel" ]'
+printf 'x' > "$plugin/.sentinel"
+printf '# kru-codex-build\nname = "gone-seat"\n' > "$home/agents/gone-seat.toml"
+bash "$build" --install "$home" >/dev/null 2>&1
+check "an install with a stale role file of ours builds and removes it" '[ ! -e "$home/agents/gone-seat.toml" ] && [ ! -e "$plugin/.sentinel" ]'
+vsrc="$sandbox/vsrc"; mkdir -p "$vsrc"
+git -C "$root" ls-files -z | tar -C "$root" --null -T - -cf - | tar -C "$vsrc" -xf -
+printf '99.99.99\n' > "$vsrc/VERSION"
+printf 'x' > "$plugin/.sentinel"
+msg=$(bash "$vsrc/scripts/build-codex.sh" --install "$home" 2>&1); c=$?
+check "an install at a different version builds" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ] && grep -qx "version=99.99.99" "$plugin/.kru-codex-build"' "exit $c [$msg]"
+bash "$build" --install "$home" >/dev/null 2>&1
 
 mkdir -p "$sandbox/other" && printf 'x' > "$sandbox/other/file"
 bash "$build" "$sandbox/other" >/dev/null 2>&1; c=$?

@@ -185,6 +185,13 @@ check "the installed tree passes the check" 'agy --check "$plug" >/dev/null 2>&1
 cp -R "$plug" "$sandbox/plug-first"
 agy --install "$home" >/dev/null 2>&1; c=$?
 check "a second install exits 0 and changes nothing" '[ "$c" -eq 0 ] && diff -r "$sandbox/plug-first" "$plug" >/dev/null' "$(diff -rq "$sandbox/plug-first" "$plug" 2>&1 | head -3)"
+# the up-to-date fast path: a sentinel in the plugin tree, which every build replaces whole, survives
+# an install that had nothing to do and is gone after --force
+printf 'x' > "$plug/.sentinel"
+msg=$(agy --install "$home" 2>&1); c=$?
+check "a second agy install at the same version writes nothing and says so" '[ "$c" -eq 0 ] && [ -f "$plug/.sentinel" ] && printf "%s" "$msg" | grep -q "already installed"' "exit $c [$msg]"
+agy --install "$home" --force >/dev/null 2>&1; c=$?
+check "--force builds an agy install over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e "$plug/.sentinel" ]' "exit $c"
 fhome="$sandbox/fhome"; mkdir -p "$fhome/.gemini/config/plugins/kru"; printf 'not ours\n' > "$fhome/.gemini/config/plugins/kru/plugin.json"
 msg=$(agy --install "$fhome" 2>&1); c=$?
 check "install over a folder this script did not build exits 1 and writes nothing" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "not a tree this script built" && [ "$(cat "$fhome/.gemini/config/plugins/kru/plugin.json")" = "not ours" ] && [ "$(ls -A "$fhome/.gemini/config/plugins/kru" | wc -l | tr -d " ")" = 1 ]' "exit $c [$msg]"
