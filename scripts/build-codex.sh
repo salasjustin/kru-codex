@@ -2,7 +2,10 @@
 # builds the Codex plugin from this tree, generated each time and never committed.
 #   build-codex.sh <out-dir>              the plugin tree: manifest, skills, role files, hooks
 #   build-codex.sh --install <codex-home> the same tree into <codex-home>/plugins/cache/kru/kru/local,
-#                                         and the role files into <codex-home>/agents
+#                                         and the role files into <codex-home>/agents. an install whose
+#                                         tree is already there at this version writes nothing and exits
+#                                         0; --force builds anyway, which a source change under the same
+#                                         version needs
 #   build-codex.sh --check <dir>          scan a built tree: manifest, skill names, role TOML,
 #                                         leftover Claude Code names, plugin-root paths
 #   build-codex.sh --verify               build into a temp dir, check it, remove it (what verify.sh runs)
@@ -141,6 +144,7 @@ FX_READ_ONLY_TOOLS = ["read_file", "grep_files", "glob_files", "shell", "web_fet
 FX_BUILDER_TOOLS = ["*", "!subagent", "!ask_user_question"]
 FX_PROFILE_NAME = re.compile(r"[a-z0-9_-]{1,64}")   # fx: lowercase letters, digits, - or _, at most 64
 TARGET = "codex"                      # "fx" or "agy" under --target; the rules below read it
+FORCE = False                         # --force: install builds even when the installed tree is current
 
 # the agy target (--target agy), rules from Antigravity 1.5.27, checked against its binary. Antigravity
 # is close to Claude Code: it has skills, subagents and hooks of its own, so the rules here are few.
@@ -719,6 +723,25 @@ def build_hooks(out):
 
 # ---- the plugin ----------------------------------------------------------------------------------
 
+def marker_fields(marker):
+    """the marker's key=value lines as a dict; a line without = is ignored."""
+    out = {}
+    for line in Path(marker).read_text(encoding="utf-8").split("\n"):
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v
+    return out
+
+def up_to_date(tree):
+    """true when tree is a build of this repo's current VERSION, so an install can skip the build.
+    the version is the whole test: a source change that keeps the version needs --force."""
+    if FORCE:
+        return False
+    marker = Path(tree) / MARKER
+    if not marker.is_file():
+        return False
+    return marker_fields(marker).get("version") == (REPO / "VERSION").read_text().strip()
+
 def claim(out):
     """die unless out is absent, an empty directory, or a tree this script built."""
     if not out.exists():
@@ -780,7 +803,7 @@ def build_tree(out, root):
         copy_file(REPO / s, out / s, root, s)
     for name in LEGAL:
         shutil.copyfile(REPO / name, out / name)
-    write(out / MARKER, f"root={root}\n")
+    write(out / MARKER, f"root={root}\nversion={version}\n")
     return roles
 
 def wrote_role(path):
@@ -792,11 +815,25 @@ def install(home):
     agents = home / "agents"
     # every refusal before the first write: a role file in the way stops the install with the plugin
     # and the agents folder as they were
-    taken = [agents / f"{f.stem}.toml" for f in sorted((REPO / "agents").glob("*.md"))]
-    taken = [t for t in taken if t.exists() and not wrote_role(t)]
+    want = [agents / f"{f.stem}.toml" for f in sorted((REPO / "agents").glob("*.md"))]
+    taken = [t for t in want if t.exists() and not wrote_role(t)]
     if taken:
         die("these exist and are not role files this script wrote; move them aside:\n"
             + "\n".join(f"  {t}" for t in taken))
+    # nothing to do when this home already holds a build of this version with every role file in it
+    # and no stale one left over: a refresh script runs this install before each run of an agent, and
+    # the build rewrites the whole tree every time. anything missing, stale or not ours sends it down
+    # the full path, which replaces a half-written install, removes the stale role files and refuses
+    # a foreign one as it always did.
+    stale = [p for p in sorted(agents.glob("*.toml")) if p not in want and wrote_role(p)] \
+        if agents.is_dir() else []
+    if not stale and up_to_date(plugin) and all(wrote_role(t) for t in want):
+        print(f"kru {(REPO / 'VERSION').read_text().strip()} is already installed in {home}")
+        print(f"  plugin  {plugin}")
+        print(f"  roles   {len(want)} files in {agents}")
+        print("Nothing was written. Pass --force to build it again, which a source change that keeps")
+        print("the same version needs.")
+        return
     roles = build(plugin, str(plugin))
     agents.mkdir(parents=True, exist_ok=True)
     fresh = {f.name for f in (plugin / "roles").glob("*.toml")}
@@ -825,7 +862,7 @@ def check(out):
         die(f"{out} is not a directory")
     if not marker.is_file():
         die(f"{out} is not a tree this script built")
-    root = marker.read_text().strip().removeprefix("root=")
+    root = marker_fields(marker).get("root", "")
     try:
         man = json.loads((out / ".codex-plugin/plugin.json").read_text())
     except Exception as e:
@@ -1018,8 +1055,9 @@ def build_tree_fx(out, root):
     for d in sorted(p for p in (sup / "skills").iterdir() if p.is_dir()):
         shutil.copytree(d, out / "skills" / f"{FX_SKILL_PREFIX}-{d.name}")
     write(out / "AGENTS.section.md", fx_agents_section(root))
-    write(sup / MARKER, f"root={root}\ntarget=fx\n")
-    write(out / MARKER, f"root={root}\ntarget=fx\n")
+    stamp = f"root={root}\ntarget=fx\nversion={(REPO / 'VERSION').read_text().strip()}\n"
+    write(sup / MARKER, stamp)
+    write(out / MARKER, stamp)
     return profiles
 
 def fx_owned_skill(d):
@@ -1055,13 +1093,26 @@ def install_fx(fxh, display_home=None):
     fxh = Path(fxh).resolve()
     root, skills, agents = fxh / FX_SUPPORT_DIR, fxh / "skills", fxh / "agents"
     # every refusal before the first write: something in the way stops the install with the folders as they were
-    taken = [agents / f.stem for f in sorted((REPO / "agents").glob("*.md"))]
-    taken = [t for t in taken if t.exists() and not fx_owned_profile(t)]
-    taken += [skills / f"{FX_SKILL_PREFIX}-{p.name}" for p in sorted((REPO / "skills").iterdir()) if p.is_dir()
-              if (skills / f"{FX_SKILL_PREFIX}-{p.name}").exists() and not fx_owned_skill(skills / f"{FX_SKILL_PREFIX}-{p.name}")]
+    want_p = [agents / f.stem for f in sorted((REPO / "agents").glob("*.md"))]
+    want_s = [skills / f"{FX_SKILL_PREFIX}-{p.name}" for p in sorted((REPO / "skills").iterdir()) if p.is_dir()]
+    taken = [t for t in want_p if t.exists() and not fx_owned_profile(t)]
+    taken += [t for t in want_s if t.exists() and not fx_owned_skill(t)]
     if taken:
         die("these exist and are not ones this script wrote; move them aside:\n" + "\n".join(f"  {t}" for t in taken))
-    agents_markers(fxh / "AGENTS.md")
+    start, _ = agents_markers(fxh / "AGENTS.md")
+    # nothing to do when this home already holds a build of this version: see install()
+    stale = [d for d in sorted(skills.glob(FX_SKILL_PREFIX + "-*"))
+             if d not in want_s and fx_owned_skill(d)] if skills.is_dir() else []
+    stale += [d for d in sorted(agents.iterdir())
+              if d.is_dir() and d not in want_p and fx_owned_profile(d)] if agents.is_dir() else []
+    if not stale and up_to_date(root) and start >= 0 and all(fx_owned_profile(t) for t in want_p) \
+            and all(fx_owned_skill(t) for t in want_s):
+        print(f"kru {(REPO / 'VERSION').read_text().strip()} for fx is already installed in {fxh}")
+        print(f"  skills    {len(want_s)} in {skills}")
+        print(f"  profiles  {len(want_p)} in {agents}")
+        print("Nothing was written. Pass --force to build it again, which a source change that keeps")
+        print("the same version needs.")
+        return
     claim(root)
     stage = fxh / ".kru-stage"
     claim(stage)
@@ -1109,7 +1160,7 @@ def check_fx(out):
         die(f"{out} is not a directory")
     if not marker.is_file() or "target=fx" not in marker.read_text().split("\n"):
         die(f"{out} is not an fx tree this script built")
-    root = marker.read_text().split("\n")[0].removeprefix("root=")
+    root = marker_fields(marker).get("root", "")
     sup = out / FX_SUPPORT_DIR
     src_skills = {p.name: p for p in (REPO / "skills").iterdir() if p.is_dir()}
     # skills, in both places: a folder per source skill, kru-<skill> in the skills the model sees and
@@ -1325,12 +1376,18 @@ def build_tree_agy(out, root):
     if unused:
         die("AGY_REWORDS has a passage the source no longer has; update it in scripts/build-codex.sh:\n  "
             + "\n  ".join(unused))
-    write(out / MARKER, f"root={root}\ntarget=agy\n")
+    write(out / MARKER, f"root={root}\ntarget=agy\nversion={version}\n")
     return seats
 
 def install_agy(home):
     home = Path(home).resolve()
     plugin = home / AGY_PLUGIN_DIR
+    # nothing to do when this home already holds a build of this version: see install()
+    if up_to_date(plugin) and (plugin / "plugin.json").is_file():
+        print(f"kru {(REPO / 'VERSION').read_text().strip()} for Antigravity is already installed in {plugin}")
+        print("Nothing was written. Pass --force to build it again, which a source change that keeps")
+        print("the same version needs.")
+        return
     seats = build(plugin, str(plugin))
     for line in AGY_WARNINGS:
         print(f"build-codex: warning: {line}", file=sys.stderr)
@@ -1364,7 +1421,7 @@ def check_agy(out):
         die(f"{out} is not a directory")
     if not marker.is_file() or "target=agy" not in marker.read_text().split("\n"):
         die(f"{out} is not an agy tree this script built")
-    root = marker.read_text().split("\n")[0].removeprefix("root=")
+    root = marker_fields(marker).get("root", "")
     try:
         man = json.loads((out / "plugin.json").read_text())
     except Exception as e:
@@ -1535,7 +1592,9 @@ def check_agy(out):
 USAGE = """\
 usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir>
        build-codex.sh --install <codex-home> build into <codex-home>/plugins/cache/kru/kru/local and
-                                             write the role files into <codex-home>/agents
+                                             write the role files into <codex-home>/agents; writes
+                                             nothing when that tree is already there at this version
+       build-codex.sh --install ... --force  build even then (for a source change that keeps the version)
        build-codex.sh --check <dir>          scan a built tree
        build-codex.sh --verify               build into a temp dir, check it, remove it
        build-codex.sh --target fx ...        the same four, for fx instead of Codex:
@@ -1552,11 +1611,15 @@ usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir
          --check <dir>, --verify             scan an agy tree (--check finds one by its marker, so --target
                                              is optional there); runs `agy plugin validate` when an agy
                                              or antigravity binary is on PATH
-exit: 0 done, 1 failed (source tree, output path, --check problems), 64 bad flags or arguments
+exit: 0 done (an install with nothing to do included), 1 failed (source tree, output path, --check
+      problems), 64 bad flags or arguments
 """
 
 def main(argv):
-    global TARGET
+    global TARGET, FORCE
+    if "--force" in argv:
+        FORCE = True
+        argv = [a for a in argv if a != "--force"]
     if "--target" in argv:
         i = argv.index("--target")
         if i + 1 >= len(argv) or argv[i + 1] not in ("fx", "codex", "agy"):
@@ -1565,6 +1628,10 @@ def main(argv):
         TARGET = argv[i + 1]
         argv = argv[:i] + argv[i + 2:]
     fx = TARGET == "fx"
+    if FORCE and (len(argv) < 2 or argv[1] not in ("--install", "--fx-home")):
+        print("build-codex: --force goes with --install (an install skips the build when the tree it\n"
+              "would write is already there at this version)\nRun 'build-codex.sh --help' for more.", file=sys.stderr)
+        sys.exit(64)
     def checker(path):
         # a tree the agy target built is checked as one even without --target agy
         global TARGET

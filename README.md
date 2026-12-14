@@ -28,9 +28,11 @@ enabled = true
 
 Then approve kru's hooks in Codex. The approval is tied to the plugin's files, so approve them again after every install that changed the build; until you do, Codex skips them.
 
+An install whose tree is already there at this version writes nothing and exits 0, so running it again costs a few milliseconds instead of a full build. The version is the whole test, so a source change that keeps the same version needs `--install <home> --force`.
+
 ### In a Sky environment
 
-To give another repo's Sky runs kru in Codex, put this `refresh` in that environment's `env.yaml`. Sky runs it before every run: the first run clones kru-codex (public) into `$HOME/.sky/kru-codex`, every run fast-forwards it, and each installs into the run's Codex home, `$HOME/.sky/codex`:
+To give another repo's Sky runs kru in Codex, put this `refresh` in that environment's `env.yaml`. Sky runs it before every run: the first run clones kru-codex (public) into `$HOME/.sky/kru-codex`, every run fast-forwards it, and each installs into the run's Codex home, `$HOME/.sky/codex`. The install is the part that could cost the run its refresh budget, so it builds only when the pull brought a new version; otherwise it writes nothing and returns at once:
 
 ```yaml
 refresh: |
@@ -79,6 +81,8 @@ You need bash and Python 3.11 or later. `--install <home>` writes under `<home>/
 - `kru/`: the files the skills point at (`references/`, `ROSTER.md`, the other root documents).
 - a kru section in `AGENTS.md`, between two marker lines. The install replaces that section and leaves the rest of your file as it is.
 
+As with the Codex target, an install whose tree is already there at this version writes nothing; `--force` builds anyway.
+
 A folder or profile that is in the way and that the script did not write stops the install before anything is written. A skill or profile kru no longer has is removed, and only if the script wrote it. `--check <dir>` and `--verify` work as they do for Codex, with `--target fx`.
 
 ### In a Sky environment, on fx
@@ -117,7 +121,7 @@ bash scripts/build-codex.sh --target agy --install "$HOME"     # into $HOME/.gem
 
 You need bash, Python 3.11 or later and `jq`. The tree is `plugin.json`, `hooks.json`, `skills/<skill>/SKILL.md` (one level deep, which is all Antigravity scans), `agents/<seat>.md` (`subagent: true`, `mainAgent: false`, `tools` a YAML list of Antigravity names, `model` a tier: Opus seats `pro`, Sonnet and Haiku seats `flash`, `effort` and `experimental.cacheTtl` carried over), `hooks/` and the files the skills point at. The build prints its skill and seat counts: 122 skills and all 41 seats.
 
-**Where to install.** `--install <home>` writes `<home>/.gemini/config/plugins/kru` and touches nothing else under it. Make `<home>` a run-scoped `HOME`; the install has no layout for a workspace `.agents` folder. Never use the shared `~/.gemini` of a machine where OpenBot bots run: that config is global to every session on the machine. The bots get skills only, through their own hooks-free sync (`scripts/sync-bot-skills.sh`), and do not take this plugin.
+**Where to install.** `--install <home>` writes `<home>/.gemini/config/plugins/kru` and touches nothing else under it. An install whose tree is already there at this version writes nothing; `--force` builds anyway. Make `<home>` a run-scoped `HOME`; the install has no layout for a workspace `.agents` folder. Never use the shared `~/.gemini` of a machine where OpenBot bots run: that config is global to every session on the machine. The bots get skills only, through their own hooks-free sync (`scripts/sync-bot-skills.sh`), and do not take this plugin.
 
 `--check <dir>` holds every seat's `tools` entry to the Antigravity tool list (a misspelled name can hang subagent execution), every `model:` to the three tiers, every skill body to 24,000 bytes and every `hooks.json` command to a file in the tree. When an `agy` (or `antigravity`) binary is on `PATH` it also runs `agy plugin validate <dir> --json` under a temporary `HOME` and fails on any error; the five known over-cap warnings stay warnings. With neither binary, it prints that it skipped that step.
 

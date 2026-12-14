@@ -153,6 +153,21 @@ check "install leaves no staging folder behind" '[ ! -e "$fxh/.kru-stage" ] && [
 cp -R "$fxh" "$sandbox/home-first"
 fxb --install "$home" >/dev/null 2>&1
 check "a second install changes nothing, AGENTS.md included" 'diff -r "$sandbox/home-first" "$fxh" >/dev/null' "$(diff -rq "$sandbox/home-first" "$fxh" 2>&1 | head -3)"
+# the up-to-date fast path: a sentinel in the support folder, which every install replaces whole,
+# survives an install that had nothing to do and is gone after --force
+printf 'x' > "$fxh/kru/.sentinel"
+msg=$(fxb --install "$home" 2>&1); c=$?
+check "a second fx install at the same version writes nothing and says so" '[ "$c" -eq 0 ] && [ -f "$fxh/kru/.sentinel" ] && printf "%s" "$msg" | grep -q "already installed"' "exit $c [$msg]"
+fxb --install "$home" --force >/dev/null 2>&1; c=$?
+check "--force builds an fx install over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e "$fxh/kru/.sentinel" ]' "exit $c"
+printf 'x' > "$fxh/kru/.sentinel"
+rm -rf "$fxh/skills/kru-lead"
+fxb --install "$home" >/dev/null 2>&1
+check "an fx install with a skill folder missing builds and puts it back" '[ -f "$fxh/skills/kru-lead/SKILL.md" ] && [ ! -e "$fxh/kru/.sentinel" ]'
+printf 'x' > "$fxh/kru/.sentinel"
+edit '/kru-codex-build:start/,/kru-codex-build:end/d' "$fxh/AGENTS.md"
+fxb --install "$home" >/dev/null 2>&1
+check "an fx install with the AGENTS.md section gone builds and puts it back" 'grep -q "kru-codex-build:start" "$fxh/AGENTS.md" && [ ! -e "$fxh/kru/.sentinel" ]'
 # stale, owned things go; the user's stay
 mkdir -p "$fxh/skills/kru-gone" "$fxh/agents/gone-seat"
 printf -- '---\nname: kru:gone\ndescription: "x"\n---\n' > "$fxh/skills/kru-gone/SKILL.md"
