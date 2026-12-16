@@ -6,17 +6,17 @@
 
 *(said “crew”)*
 
-**kru for Codex.** Your engineering department, as a Codex plugin: kru's skills, its specialist seats as agent roles, and its hooks, built for Codex and the models you run it on.
+**kru for Codex.** Your engineering department, as a Codex plugin: kru's skills, its specialist seats as agent roles, and its hooks.
 
 This repo tracks [kru](https://github.com/ap-justin/kru), the Claude Code plugin, as its `upstream` remote. Nothing is ported by hand: `scripts/build-codex.sh` generates the Codex plugin from kru's own files, so a merge from upstream plus a rebuild brings in every new skill and seat.
 
 ## Install
 
-You need bash, Python 3.11 or later, and `jq` (the hooks use it at run time).
+You need bash, Python 3.11 or later, and `jq`. [Sign in to Codex](https://developers.openai.com/codex/auth/) with ChatGPT or an OpenAI API key and choose a GPT model your account supports. Both sign-in methods use the same plugin.
 
 ```bash
 git clone https://github.com/salasjustin/kru-codex && cd kru-codex
-bash scripts/build-codex.sh --install ~/.codex
+bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}"
 ```
 
 The install puts the plugin under `~/.codex/plugins/cache/kru/kru/local` and the seat roles under `~/.codex/agents`. It leaves `config.toml` alone and prints the two lines that turn the plugin on:
@@ -28,32 +28,37 @@ enabled = true
 
 Then approve kru's hooks in Codex. The approval is tied to the plugin's files, so approve them again after every install that changed the build; until you do, Codex skips them.
 
-An install whose tree is already there at this version writes nothing and exits 0, so running it again costs a few milliseconds instead of a full build. The version is the whole test, so a source change that keeps the same version needs `--install <home> --force`.
+Reinstalling the same version skips the build when the roles are current. Use `--force` after a source change that keeps the version.
 
-### In a Sky environment
+### Upgrading a gateway installation
 
-To give another repo's Sky runs kru in Codex, put this `refresh` in that environment's `env.yaml`. Sky runs it before every run: the first run clones kru-codex (public) into `$HOME/.sky/kru-codex`, every run fast-forwards it, and each installs into the run's Codex home, `$HOME/.sky/codex`. The install is the part that could cost the run its refresh budget, so it builds only when the pull brought a new version; otherwise it writes nothing and returns at once:
-
-```yaml
-refresh: |
-  [ -d "$HOME/.sky/kru-codex/.git" ] || git clone https://github.com/salasjustin/kru-codex "$HOME/.sky/kru-codex"
-  git -C "$HOME/.sky/kru-codex" pull --ff-only
-  bash "$HOME/.sky/kru-codex/scripts/build-codex.sh" --install "$HOME/.sky/codex"
-```
-
-Then turn it on with the secret `SKY_CODEX_PLUGINS=kru@kru`: `sky secret set <env> SKY_CODEX_PLUGINS`.
-
-For an environment that already exists, set the refresh without reprovisioning it. Save the three script lines as `refresh.sh`, unindented and without the `refresh: |` line:
+Choose the native OpenAI provider and a GPT model in Codex first. An install refuses an incompatible default provider, model or endpoint in the selected home, and the top-level `profile` key Codex no longer supports. It replaces old gateway roles even at the same plugin version and leaves login and configuration files alone. Install first, then check:
 
 ```bash
-sky env set-refresh <env> @refresh.sh
+bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}"
+bash scripts/build-codex.sh --check "${CODEX_HOME:-$HOME/.codex}/plugins/cache/kru/kru/local"
 ```
 
-A `refresh` change never rebuilds the environment and is allowed while agents exist, so this is the way to install kru-codex in a busy environment. A `setup` change is refused there with `agents_exist`. No `setup` line is needed: the refresh does the first install and every update, so a merge to kru-codex (and, through the hourly sync, every kru release) reaches the next run.
+The check validates the plugin tree offline and does not read the role files in the Codex home's `agents` folder. Rerun the install to repair those. Start a fresh session to verify the model and provider of the parent and a dispatched role. The launcher controls sign-in and billing. The plugin never switches from a subscription to an API key.
 
-The refresh has 120 seconds by default. If the plugin is not installed afterwards, the run posts a `runner.warning` and goes on without kru. Sky's README has the rest: [*Per-run refresh*](https://github.com/salasjustin/sky#per-run-refresh) and the Plugins bullet under [*Codex runs*](https://github.com/salasjustin/sky#codex-runs).
+### Start Codex and update kru
 
-The image needs bash, Python 3.11 or later (the build reads TOML with `tomllib`), `git`, and `jq` for the hooks at run time.
+Start Codex with the home you installed into. With the default home, run `codex`. With another one, pass the same `CODEX_HOME` to the install and to every session:
+
+```bash
+export CODEX_HOME="$HOME/.codex-work"
+bash scripts/build-codex.sh --install "$CODEX_HOME"
+codex
+```
+
+The seats use the model and provider of the session that starts them. The install reads `config.toml` only, so a wrapper or flag that picks another provider at launch is yours to change.
+
+To update, pull and install again from your clone, then approve the hooks and start a new session:
+
+```bash
+git pull --ff-only
+bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}"
+```
 
 Other commands:
 
@@ -71,16 +76,7 @@ bash scripts/verify.sh                               # every check, the Codex bu
 
 ## Models
 
-Every seat runs on one of five allowed models routed through AI Gateway, never a Claude model and never any other. `MODEL_TABLE` in `scripts/build-codex.sh` is the assignment source: four seat kinds, each on one model, and a new seat from upstream fails the build until it has a place in the table. `moonshotai/kimi-k3` is allowed and takes no seat.
-
-| group | seats | model | price, USD per 1M in / out | efforts accepted |
-|---|---|---|---|---|
-| Deep engineering and UI builders | 30: auth, payments, accounting, data, platform and long-horizon builders, plus `react-ui-builder`, `svelte-ui-builder`, `hono-ui-builder`, `web-components-builder`, `extension-builder`, `motion-designer` | `deepseek/deepseek-v4.1-flash` | `$0.30` / `$1.20` | `none low high max` |
-| Test writer and code reviewer | 2: `code-reviewer`, `test-writer` | `zai/glm-5.3` | `$1.40` / `$4.40` | `low high max` |
-| Planning and architecture review | 2: `planner`, `architecture-reviewer` | `moonshotai/kimi-k3.1-pro` | `$2.00` / `$10.00` | `low high max` |
-| Visual review and lighter repeated work | 7: `conversion-copywriter`, `ux-auditor`, `visual-reviewer`, `accessibility-reviewer`, `dispatch-auditor`, `toolchain-engineer`, `vercel-perf-optimizer` | `zai/glm-5.3-flash` | `$0.15` / `$0.50` | `low high max` |
-
-A seat's `effort:` carries over as `model_reasoning_effort`. No allowed model accepts `medium`, so where a model does not take the pin the build rounds it up to the nearest value it does take (`medium` becomes `high`) and prints a line naming the seat, the pin, the value used and the set. A pin that is not a `ReasoningEffort` value, or one with nothing accepted at or above it, fails the build. Prices and supported efforts are from the Gateway catalog as of Nov 27, 2026. The choice and its evidence: `codex/PORTING.md` → *Models*.
+Codex roles [inherit](https://developers.openai.com/codex/subagents/) the parent OpenAI GPT model and reasoning effort, unless `default_subagent_model` or `default_subagent_reasoning_effort` under `[agents]` in your Codex config overrides them. Role files omit `model`, `model_provider` and `model_reasoning_effort`, and no Claude or third-party model ID is written into the build. See `codex/PORTING.md` → *Models*.
 
 ## What is missing
 
@@ -94,11 +90,11 @@ A seat's `effort:` carries over as `model_reasoning_effort`. No allowed model ac
 
 An hourly workflow (`.github/workflows/sync-upstream.yml`) does this for you. It fetches kru's `main` and, if there is anything new, merges it, runs `scripts/verify.sh`, and pushes the merge to `main`. When the merge conflicts or verify fails, it pushes nothing, opens an issue titled `Upstream sync blocked` (or comments on the open one) with the upstream sha, the failed step and the last 80 lines of its output, and fails the run. The next successful sync closes that issue. To sync at once, run *sync-upstream* from the Actions tab.
 
-To do it by hand:
+To update a Codex install by hand, run the commands below.
 
 ```bash
 git fetch upstream && git merge upstream/main
-bash scripts/verify.sh && bash scripts/build-codex.sh --install ~/.codex
+bash scripts/verify.sh && bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}"
 ```
 
 This README is the one file that differs from kru's. `.gitattributes` keeps it on merges; turn that on once per clone with `git config merge.ours.driver true`. Everything Codex-specific lives in `codex/`, `scripts/build-codex*.sh` and `hooks/codex-adapter*`, which upstream never touches.
