@@ -63,28 +63,29 @@ bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}"
 Other commands:
 
 ```bash
-bash scripts/build-codex.sh /tmp/kru-codex           # build the plugin tree without installing
-bash scripts/build-codex.sh --check /tmp/kru-codex   # the checks verify runs on a build
-bash scripts/verify.sh                               # every check, the Codex build included
+bash scripts/build-codex.sh /tmp/kru-codex                        # build the plugin tree without installing
+bash scripts/build-codex.sh --no-hooks --root /path /tmp/kru-codex # hooks-free bundle with a resolved plugin root
+bash scripts/build-codex.sh --install "${CODEX_HOME:-$HOME/.codex}" --no-hooks # install without hooks
+bash scripts/build-codex.sh --check /tmp/kru-codex                # offline checks verify runs on a build
+bash scripts/build-codex.sh --live-check /tmp/kru-codex           # live check against the installed Codex CLI
+bash scripts/verify.sh                                            # every check, standard and hooks-free builds included
 ```
 
 ## What you get
 
-- **127 skills**, called as `$kru:<name>`. Start with `$kru:lead`, which scopes the work and routes it to the right seat. The 33 skills kru keeps manual-only run only when you call them by name.
-- **41 seats** as Codex agent roles, which the lead starts with `spawn_agent`. Seats that only review run in a read-only sandbox.
-- **kru's hooks**: the lead gate, the handoff check, the brainstorm lock, the dispatch log and the store sync, run through one adapter (`hooks/codex-adapter.sh`) so the rules stay the same as in kru.
+- **127 skills**, called as `$kru:<name>`. Start with `$kru:lead`, which scopes the work and routes it to the right seat using Codex 0.178.0 Multi-Agent v2 (`spawn_agent`, `followup_task`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents`) and the built-in `explorer` role. The 33 skills kru keeps manual-only run only when you call them by name, including Codex-native `$kru:reflect` and `$kru:text-fix`.
+- **41 seats** as Codex agent roles, started via `spawn_agent` (`agent_type`, `task_name`, `message`, `fork_turns`). Seats that only review run in a read-only sandbox.
+- **kru's hooks** (optional via `--no-hooks`): the lead gate, the handoff check, the brainstorm lock, the dispatch log and the store sync, run through one adapter (`hooks/codex-adapter.sh`) that keeps the rules identical to kru and rewrites hook messages into Codex tool and `$kru:` skill names.
 
 ## Models
 
-Codex roles [inherit](https://developers.openai.com/codex/subagents/) the parent OpenAI GPT model and reasoning effort, unless `default_subagent_model` or `default_subagent_reasoning_effort` under `[agents]` in your Codex config overrides them. Role files omit `model`, `model_provider` and `model_reasoning_effort`, and no Claude or third-party model ID is written into the build. See `codex/PORTING.md` → *Models*.
+Codex roles [inherit](https://developers.openai.com/codex/subagents/) the parent OpenAI GPT model and reasoning effort, unless `default_subagent_model` or `default_subagent_reasoning_effort` under `[agents]` in your Codex config overrides them. Role files omit `model`, `model_provider` and `model_reasoning_effort`, and no Claude or third-party model ID is written into the build. See `codex/PORTING.md` -> *Models*.
 
 ## What is missing
 
-- `$kru:reflect` and `$kru:text-fix` start a nested Claude Code session, so in Codex they say they need one and stop.
 - A seat's tool list does not carry over; the review seats get a read-only sandbox instead.
-- Hook messages still name Claude Code's tools (`Read`, `Grep`) and `/kru:` commands.
 - kru's plugin settings screen has no counterpart: export the same `KRU_*` variables instead.
-- The build has not yet run in a live Codex session.
+- `skills/setup` writes the repo sheet to `.claude/CLAUDE.md`, which Codex does not auto-load; skills that read it still read that path.
 
 ## Keeping up with kru
 

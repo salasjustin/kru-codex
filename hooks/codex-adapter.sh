@@ -16,7 +16,11 @@
 # what changes on the way out:
 #   an updatedInput from check-handoff gets permissionDecision "allow" beside it, which Codex
 #   requires and Claude Code does not, and its prompt goes back into spawn_agent's `message`
-# everything else — exit status, stderr, the JSON a script prints — passes through untouched.
+#   hook messages on stdout JSON (`additionalContext`, `systemMessage`, `reason`) and stderr are
+#   rewritten from Claude Code tool/skill terms (`Read`, `Grep`, `Glob`, `Bash`, `/kru:`,
+#   `run_in_background`) to Codex 0.178 terms (`exec_command`, `apply_patch`, `$kru:`,
+#   `spawn_agent`, `wait_agent`)
+# everything else — exit status and every other JSON field — passes through untouched.
 # fail open: no jq, an unknown hook or an unwritable store means the hook did nothing.
 event=${1:-}; hook=${2:-}
 [ -n "$event" ] && [ -n "$hook" ] || exit 0
@@ -106,6 +110,37 @@ if [ "$hook" = check-handoff ] && [ -n "$out" ]; then
     else . end' 2>/dev/null) && [ -n "$fixed" ] && out=$fixed
 fi
 
-[ -n "$out" ] && printf '%s\n' "$out"
-[ -s "$err" ] && cat "$err" >&2
+codex_msg_jq='
+def codex_msg:
+  gsub("Read \\$\\{CLAUDE_PLUGIN_ROOT\\}/skills/setup/SKILL\\.md \\((?<p>[^)]+)\\)"; "invoke $kru:setup (or read " + .p + ")")
+  | gsub("invoke kru:lead \\(or Read (?<p>[^)]+)\\)"; "invoke $kru:lead (or read " + .p + " via exec_command)")
+  | gsub("Read (?<p>[^ ]+/skills/lead/SKILL\\.md) \\(or invoke the kru:lead skill;"; "read " + .p + " via exec_command (or invoke $kru:lead;")
+  | split("Read skills/brief/SKILL.md") | join("invoke $kru:brief (or read skills/brief/SKILL.md)")
+  | gsub("Dispatch the kru:dispatch-auditor subagent exactly once, in the foreground \\(run_in_background false\\) so it has returned before you answer"; "Spawn the dispatch-auditor role once via spawn_agent (agent_type \"dispatch-auditor\") and collect it with wait_agent before you answer")
+  | gsub("invoke kru:designer"; "invoke $kru:designer")
+  | gsub("or kru:designer"; "or $kru:designer")
+  | gsub("answering a /kru: command"; "answering a $kru: skill")
+  | gsub("plain read-only Bash commands"; "plain read-only exec_command calls")
+  | gsub("Read, Grep and Glob still need the load\\."; "apply_patch and non-read-only exec_command calls still need the load.")
+  | gsub("Read, Grep and Glob need the load too\\."; "apply_patch and non-read-only exec_command calls need the load too.")
+  | gsub("(?<![A-Za-z0-9_/:$-])/kru:(?<s_name>[a-z][a-z0-9-]*)"; "$kru:" + .s_name);
+'
+
+if [ -n "$out" ]; then
+  rewritten=$(printf '%s' "$out" | jq -c "$codex_msg_jq"'
+    if type == "object" then
+      (if (.hookSpecificOutput.additionalContext? | type) == "string" then .hookSpecificOutput.additionalContext |= codex_msg else . end)
+      | (if (.systemMessage? | type) == "string" then .systemMessage |= codex_msg else . end)
+      | (if (.reason? | type) == "string" then .reason |= codex_msg else . end)
+    else . end' 2>/dev/null) && [ -n "$rewritten" ] && out=$rewritten
+  printf '%s\n' "$out"
+fi
+if [ -s "$err" ]; then
+  rewritten_err=$(jq -Rrs "$codex_msg_jq"'codex_msg' < "$err" 2>/dev/null)
+  if [ -n "$rewritten_err" ]; then
+    printf '%s' "$rewritten_err" >&2
+  else
+    cat "$err" >&2
+  fi
+fi
 exit "$rc"

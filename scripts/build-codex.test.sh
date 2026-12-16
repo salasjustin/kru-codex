@@ -54,9 +54,57 @@ printf 'on zai/glm-5.3-flash\n' > "$sandbox/planted-ids/glm"; printf 'on gemini-
 check "the model id scan finds each planted gateway id and a planted Gemini 4 id" 'grep -rEl "$gw_re" "$sandbox/planted-ids" | wc -l | grep -q "^ *4$"'
 check "a Claude id in a source skill reads as the session GPT model in the built one" 'grep -q "claude-opus-5-5" "$root/skills/roster/hire.md" && grep -qF "the session GPT model" "$out/skills/roster/hire.md"'
 
-check "reflect and text-fix say they need a Claude Code session and stop there" 'for n in reflect text-fix; do grep -q "needs a Claude Code session" "$out/skills/$n/SKILL.md" && [ "$(wc -l < "$out/skills/$n/SKILL.md")" -lt 12 ] || exit 1; done'
+check "reflect and text-fix ship full Codex-native workflows (not Claude stubs)" '
+  ! grep -q "needs a Claude Code session" "$out/skills/reflect/SKILL.md" \
+  && ! grep -q "needs a Claude Code session" "$out/skills/text-fix/SKILL.md" \
+  && grep -qF "\`spawn_agent\`" "$out/skills/reflect/SKILL.md" \
+  && grep -qF "\`wait_agent\`" "$out/skills/reflect/SKILL.md" \
+  && grep -qF "\`followup_task\`" "$out/skills/reflect/SKILL.md" \
+  && grep -qF "fork_turns" "$out/skills/reflect/SKILL.md" \
+  && grep -qF "\`codex exec\`" "$out/skills/reflect/SKILL.md" \
+  && grep -qF "skills/comment-fix/SKILL.md" "$out/skills/text-fix/SKILL.md" \
+  && grep -qF "skills/prose-fix/SKILL.md" "$out/skills/text-fix/SKILL.md"
+'
+check "lead, ROSTER.md and SOURCES.md use Codex 0.178 Multi-Agent v2 native names" '
+  grep -qF "your stack is Codex itself" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`followup_task\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`send_message\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`interrupt_agent\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`list_agents\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`request_user_input\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "Built-ins: \`explorer\`" "$out/ROSTER.md" \
+  && grep -qF "developers.openai.com/codex" "$out/SOURCES.md" \
+  && ! grep -qF "claude-code-guide" "$out/SOURCES.md" \
+  && ! grep -qF "bundled Claude Code" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`followup_task\`" "$out/skills/lead/references/dispatch-brief.md" \
+  && grep -qF "\`explorer\`" "$out/roles/code-reviewer.toml" \
+  && ! grep -qE "\`(send_input|close_agent|Explore)\`" "$out/skills/lead/SKILL.md" "$out/skills/lead/references/dispatch-brief.md" "$out/skills/reflect/SKILL.md" "$out/ROSTER.md" "$out/SOURCES.md" "$out/roles/code-reviewer.toml"
+'
 check "a shell call that ran reaches the adapter's record-read on PostToolUse" 'jq -e "[.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse record-read \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
 check "plugin-root and tool names are rewritten" '! grep -rq "CLAUDE_PLUGIN_ROOT" "$out/skills" && grep -q "<plugin-root>/references/routing.md" "$out/skills/lead/SKILL.md"'
+
+# --no-hooks and --root builds
+nh="$sandbox/no-hooks"
+bash "$build" --no-hooks --root /opt/kru-codex "$nh" >/dev/null 2>&1; c=$?
+check "--no-hooks --root builds cleanly and passes --check" '[ "$c" -eq 0 ] && bash "$build" --check "$nh" >/dev/null 2>&1' "exit $c"
+check "--no-hooks omits hooks/, agents/ and manifest.hooks while keeping all skills and roles" '
+  [ ! -e "$nh/hooks" ] && [ ! -e "$nh/agents" ] \
+  && jq -e "has(\"hooks\") | not" "$nh/.codex-plugin/plugin.json" >/dev/null \
+  && grep -qx "hooks=0" "$nh/.kru-codex-build" \
+  && grep -qx "root=/opt/kru-codex" "$nh/.kru-codex-build" \
+  && [ "$(ls "$nh/skills" | wc -l | tr -d " ")" = "$want" ] \
+  && [ "$(ls "$nh/roles" | wc -l | tr -d " ")" = "$(ls "$root/agents" | wc -l | tr -d " ")" ] \
+  && grep -qF "/opt/kru-codex/references/routing.md" "$nh/skills/lead/SKILL.md" \
+  && ! grep -rq "<plugin-root>" "$nh/skills" "$nh/roles"
+'
+rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
+mkdir -p "$sandbox/nh-leak/hooks"
+msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
+check "--check rejects hooks/ inside a hooks-free build" '[ "$c" -ne 0 ] && grep -qF "hooks-free build must not contain hooks/" <<< "$msg"' "exit $c [$msg]"
+rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
+jq '.hooks = "./hooks/hooks.json"' "$sandbox/nh-leak/.codex-plugin/plugin.json" > "$sandbox/x" && cp "$sandbox/x" "$sandbox/nh-leak/.codex-plugin/plugin.json"
+msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
+check "--check rejects manifest.hooks inside a hooks-free build" '[ "$c" -ne 0 ] && grep -qF "hooks-free build manifest must not set hooks" <<< "$msg"' "exit $c [$msg]"
 
 # the check fails on each thing it guards, and says which: a bare non-zero exit would stay green
 # if the check died for some other reason
@@ -84,6 +132,8 @@ mutate "a hook whose script is not in the tree fails the check" "no hooks/lead-f
 mutate "a plugin-root path that resolves in the source but not in the build fails the check" "<plugin-root>/README.md exists in the source but not in the build" 'printf "%s\n" "see <plugin-root>/README.md" >> skills/lead/SKILL.md'
 mutate "a changed provider in the roster fails the check" "ROSTER.md: expected OpenAI GPT session guidance" 'edit "s/OpenAI GPT model/other model/" ROSTER.md'
 mutate "a missing ROSTER.md fails the check" "ROSTER.md: missing" 'rm ROSTER.md'
+mutate "a stubbed reflect skill fails the check" "skills/reflect/SKILL.md: still stubbed for Claude Code" 'printf "%s\n" "needs a Claude Code session" >> skills/reflect/SKILL.md'
+mutate "a SOURCES.md with claude-code-guide fails the check" "SOURCES.md: expected Codex harness chain without claude-code-guide" 'printf "%s\n" "use claude-code-guide" >> SOURCES.md'
 # only the marker's provider line changes, so the tree-level provider gate is the one thing that can fail it
 check "the Codex tree the provider case starts from is there and passes its check" '[ -f "$out/.kru-codex-build" ] && grep -qx "provider=openai" "$out/.kru-codex-build" && bash "$build" --check "$out" >/dev/null 2>&1'
 mutate "a Codex tree whose marker names the gateway provider fails the check and says so" "expected an OpenAI Codex tree" 'edit "s/^provider=.*/provider=gateway/" .kru-codex-build'
@@ -126,6 +176,10 @@ fi
 cp "$root/ROSTER.md" "$rsrc/ROSTER.md"
 bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
 check "the same copy with ROSTER.md put back builds" '[ "$c" -eq 0 ]' "exit $c"
+# an unmatched REWORDS anchor fails the build instead of silently shipping Claude wording
+sed 's/your stack is Claude Code itself/your stack is something else/' "$root/skills/lead/SKILL.md" > "$rsrc/skills/lead/SKILL.md"
+msg=$(bash "$rsrc/scripts/build-codex.sh" "$rout" 2>&1); c=$?
+check "an unmatched REWORDS anchor fails the build and names the file" '[ "$c" -eq 1 ] && grep -qF "unmatched REWORDS anchor" <<< "$msg" && grep -qF "skills/lead/SKILL.md" <<< "$msg"' "exit $c [$msg]"
 rm -rf "$rsrc" "$rout"
 
 # the install
@@ -155,6 +209,15 @@ check "it says the version is already installed and names --force" 'printf "%s" 
 check "the marker carries the version the tree was built from" 'grep -qx "version=$(cat "$root/VERSION")" "$plugin/.kru-codex-build"' "$(cat "$plugin/.kru-codex-build")"
 bash "$build" --install "$home" --force >/dev/null 2>&1; c=$?
 check "--force builds over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ]' "exit $c"
+# switching between hooks and --no-hooks rebuilds even at the same version
+printf 'x' > "$plugin/.sentinel"
+msg=$(bash "$build" --install "$home" --no-hooks 2>&1); c=$?
+check "--install --no-hooks rebuilds a hooks install at the same version and drops hooks/" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ] && [ ! -e "$plugin/hooks" ] && grep -qx "hooks=0" "$plugin/.kru-codex-build" && grep -qF "Installed hooks-free" <<< "$msg" && bash "$build" --check "$plugin" >/dev/null 2>&1' "exit $c [$msg]"
+printf 'x' > "$plugin/.sentinel"
+msg=$(bash "$build" --install "$home" --no-hooks 2>&1); c=$?
+check "a second --install --no-hooks is a no-op" '[ "$c" -eq 0 ] && [ -f "$plugin/.sentinel" ]' "exit $c [$msg]"
+bash "$build" --install "$home" >/dev/null 2>&1; c=$?
+check "reinstalling with hooks restores hooks/" '[ "$c" -eq 0 ] && [ -d "$plugin/hooks" ] && grep -qx "hooks=1" "$plugin/.kru-codex-build"' "exit $c"
 bash "$build" --force >/dev/null 2>&1; c=$?
 check "--force without an install exits 64" '[ "$c" -eq 64 ]' "exit $c"
 
@@ -342,6 +405,16 @@ bash "$build" --fx-provider google --verify >/dev/null 2>&1; c=$?
 check "--fx-provider exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --install --fx-home >/dev/null 2>&1; c=$?
 check "--install with a flag-shaped path exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --root --no-hooks "$sandbox/t" >/dev/null 2>&1; c=$?
+check "--root with a flag-shaped value exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --root /opt/x --install "$home" >/dev/null 2>&1; c=$?
+check "--root with --install exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --no-hooks --check "$out" >/dev/null 2>&1; c=$?
+check "--no-hooks with --check exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --live-check --nope >/dev/null 2>&1; c=$?
+check "--live-check with a flag-shaped path exits 64" '[ "$c" -eq 64 ]' "exit $c"
+msg=$(CODEX_BIN=/nonexistent/codex bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check without codex exits 1 with a clear message" '[ "$c" -eq 1 ] && grep -qF "live-check requires" <<< "$msg" && ! grep -q Traceback <<< "$msg"' "exit $c [$msg]"
 mkdir -p "$sandbox/old-agy" && printf 'root=/tmp/x\ntarget=agy\nversion=0.1.0\n' > "$sandbox/old-agy/.kru-codex-build"
 msg=$(bash "$build" --check "$sandbox/old-agy" 2>&1); c=$?
 check "--check refuses an older non-Codex build marker" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is not a Codex tree"' "exit $c [$msg]"

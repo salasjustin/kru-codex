@@ -1,16 +1,19 @@
 #!/bin/bash
 # builds the Codex plugin from this tree, generated each time and never committed.
-#   Codex roles inherit the OpenAI GPT session.
-#   build-codex.sh <out-dir>              the plugin tree: manifest, skills, role files, hooks
-#   build-codex.sh --install <codex-home> the same tree into <codex-home>/plugins/cache/kru/kru/local,
-#                                         and the role files into <codex-home>/agents. an install whose
-#                                         tree matches this version and current roles writes nothing and exits
-#                                         0; --force builds anyway, which a source change under the same
-#                                         version needs
-#   build-codex.sh --check <dir>          scan a built tree: manifest, skill names, role TOML,
-#                                         leftover Claude Code names, plugin-root paths
-#   build-codex.sh --verify               build into a temp dir, check it, remove it (what verify.sh runs)
-#   build-codex.sh --help                 this text, on stdout
+#   Codex roles inherit the OpenAI GPT session and target Codex 0.178.0 (Multi-Agent v2).
+#   build-codex.sh <out-dir>                 the plugin tree: manifest, skills, role files, hooks
+#   build-codex.sh --no-hooks <out-dir>      same tree without hooks/ or hook-only agents/ (for hooks-free staging)
+#   build-codex.sh --root <path> <out-dir>   resolve <plugin-root> directly to <path> instead of leaving it symbolic
+#   build-codex.sh --install <codex-home>    the same tree into <codex-home>/plugins/cache/kru/kru/local,
+#                                            and the role files into <codex-home>/agents. accepts --no-hooks and
+#                                            --force; an install matching this version, hook mode and current roles
+#                                            writes nothing and exits 0
+#   build-codex.sh --check <dir>             scan a built tree: manifest, skill names, role TOML, hooks (unless
+#                                            built with --no-hooks), leftover Claude Code names, plugin-root paths
+#   build-codex.sh --live-check <dir>        verify a built tree against the installed Codex CLI (`codex app-server`)
+#   build-codex.sh --verify                  build standard and --no-hooks trees into temp dirs, check both (and
+#                                            run --live-check when `codex` is on PATH or CODEX_BIN is set), remove
+#   build-codex.sh --help                    this text, on stdout
 # exit: 0 done · 1 failed: a broken source tree, an output path it won't replace, a role file it
 # didn't write in the way, --check problems, a missing or old python3 · 64 bad flags or arguments.
 # needs bash and python3 3.11+ (tomllib). the same input builds the same bytes. a build goes into a
@@ -24,7 +27,7 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || {
   exit 1
 }
 KRU_REPO=$repo exec python3 - "$@" <<'PY'
-import json, os, re, shutil, sys, tempfile, tomllib
+import json, os, re, select, shutil, subprocess, sys, tempfile, time, tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -40,9 +43,11 @@ ROOT_TOKEN = "<plugin-root>"         # stands for the plugin directory until an 
 # fails verify instead of shipping.
 # ---------------------------------------------------------------------------------------------
 
-# a backticked tool name, as the model sees it. Codex tool names: exec_command (shell),
-# apply_patch (edits), spawn_agent / send_input / wait_agent / close_agent (sub-agents),
-# update_plan (the worklist). Codex has no read, grep or fetch tool, so those go through the shell.
+# a backticked tool name, as the model sees it. Codex 0.178.0 Multi-Agent v2 tool names:
+# exec_command (shell), apply_patch (edits), spawn_agent / followup_task / send_message /
+# wait_agent / interrupt_agent / list_agents (sub-agents), explorer (built-in read-only role),
+# update_plan (the worklist), request_user_input (user questions), web_search (web search).
+# Codex has no read, grep or fetch tool, so those go through the shell.
 TOOL_NAMES = {
     "Agent": "`spawn_agent`",
     "Bash": "`exec_command`",
@@ -52,17 +57,20 @@ TOOL_NAMES = {
     "Grep": "`rg`",
     "Glob": "`rg --files`",
     "WebFetch": "`curl`",
-    "SendMessage": "`send_input`",
+    "WebSearch": "`web_search`",
+    "AskUserQuestion": "`request_user_input`",
+    "SendMessage": "`followup_task`",
     "TaskCreate": "`update_plan`",
     "TaskUpdate": "`update_plan`",
     "TaskList": "`update_plan`",
     "TaskGet": "`update_plan`",
     "TodoWrite": "`update_plan`",
     "TaskOutput": "`wait_agent`",
-    "TaskStop": "`close_agent`",
+    "TaskStop": "`interrupt_agent`",
+    "Explore": "`explorer`",
 }
 # names with no Codex counterpart a rule could name; --check fails when one is left behind
-CLAUDE_ONLY = set(TOOL_NAMES) | {"Skill", "WebSearch", "NotebookEdit", "AskUserQuestion", "ToolSearch", "Task"}
+CLAUDE_ONLY = set(TOOL_NAMES) | {"Skill", "NotebookEdit", "ToolSearch", "Task"}
 # skills about other platforms use these words as their own vocabulary (Cloudflare's `Agent` and
 # `Workflow` classes), so the tool-name rules skip them
 OWN_VOCABULARY = ("skills/workers-best-practices/", "skills/agents-sdk/", "skills/cloudflare/",
@@ -71,21 +79,48 @@ OWN_VOCABULARY = ("skills/workers-best-practices/", "skills/agents-sdk/", "skill
 SLASH_SKILL = (re.compile(r"(?<![\w/.:$-])/kru:([a-z][a-z0-9-]*)"), r"$kru:\1")
 SKILL_TOOL = (re.compile(r"`Skill`( tool| call)?"), "`$skill` mention")
 FIELD_NAMES = [("subagent_type", "agent_type")]
-# skills that start a nested `claude -p`. A Codex session has no Claude login, so in this build the
-# skill says so and stops; the body is replaced, so nothing in it can be followed past the notice
-NESTED_PASS = {"reflect", "text-fix"}
-NESTED_BODY = ("\n**This pass needs a Claude Code session.** It starts a nested `claude -p` session, and a "
-               "Codex session has no Claude login, so it cannot run here. Say that in one line and stop. "
-               "Do not attempt the nested call.\n")
+# targeted Codex-native rewords. every pair must match in its source file or the build stops, so an
+# upstream edit that moves a passage is caught during sync instead of shipping Claude wording.
+REWORDS = {
+    "ROSTER.md": [
+        ("It delegates to the specialists below and to built-in agents (`Explore`, `Plan`) and skills (the built-in code-review skill),",
+         "It delegates to the specialists below and to Codex built-in roles (`explorer`, `worker`) and `codex review`,"),
+        ("Built-ins: `Explore` (codebase mapping), `Plan` (architecture).",
+         "Built-ins: `explorer` (read-only codebase mapping), `worker` (bounded execution)."),
+    ],
+    "skills/lead/SKILL.md": [
+        ("The lead never runs the bundled Claude Code `design` skill (designer loads), mockups, or a design step.",
+         "The lead never runs mockups or a design step (designer loads)."),
+        ("It binds you too, and your stack is Claude Code itself. Subagent dispatch and context isolation,\nworktrees, model selection, skill invocation, parallel tool calls",
+         "It binds you too, and your stack is Codex itself. Multi-Agent v2 dispatch (`spawn_agent` with\n`agent_type`, `task_name` and `fork_turns`, `followup_task`, `send_message`, `wait_agent`,\n`interrupt_agent`, `list_agents`), built-in `explorer` sweeps, live worklists (`update_plan`),\n`apply_patch`, `exec_command`, `request_user_input`, OpenAI GPT session inheritance, and\n`$kru:<skill>` invocation"),
+        ("Keep a running worklist in the task tools (`TaskCreate` ·\n`TaskUpdate`, or `TodoWrite` where those are off).",
+         "Keep a running worklist with `update_plan`. Use `spawn_agent` with `agent_type: \"explorer\"`\nfor read-only codebase sweeps, `followup_task` to continue an idle seat, `send_message` to\nsteer a running one, `wait_agent` to collect results, `interrupt_agent` to stop one, and\n`list_agents` to inspect active seats."),
+    ],
+    "skills/reflect/SKILL.md": [
+        ("4. **Dispatch in waves, parallel inside a wave.** Every seat in a wave goes out in a single message; the next wave waits.",
+         "4. **Dispatch in waves, parallel inside a wave.** Spawn every seat in a wave in one turn via `spawn_agent` (`agent_type`, `task_name`, `message`, `fork_turns: \"none\"`) and collect returns with `wait_agent` (use `followup_task` if a seat omits its `Look-back:` line); the next wave waits."),
+        ("This binds however reflect is invoked, `claude -p` included: a headless caller has no record but the last message, and reads `.result` from it.",
+         "This binds however reflect is invoked, headless `codex exec` runs included: a non-interactive caller has no record but the final message."),
+    ],
+    "SOURCES.md": [
+        ("| **Orchestration / harness mechanics** (the `lead` skill's own stack: subagent dispatch + context isolation, worktrees, the task tools (`TaskCreate` · `TodoWrite`), `SendMessage`/resume semantics, model tiers, plugin-root resolution, skill invocation, parallel tool calls, hooks/permissions) → **`lead`** | **`claude-code-guide`** (built-in agent) → the **Claude Code + Agent SDK docs** (`code.claude.com/docs`; hooks at `code.claude.com/docs/en/hooks`) → the **`claude-api` skill** for model ids/pricing/tool-use/caching → **`writing-for-agents`** for any document handed to an agent | The one seat whose stack isn't a framework: everything the lead *does* is harness behavior, so *official sources first* binds it like any builder. Reach for this before asserting a harness fact (what a subagent can spawn, what `SendMessage` reuses, what a worktree isolates, what `${CLAUDE_PLUGIN_ROOT}` resolves to on web) and before a **model-tier choice** in a dispatch — \"cheap for mechanical checks, capable for judgment\" is a routing decision with prices behind it, and `claude-api` holds the current ids and rates. `claude-code-guide` is a built-in, same category as `Explore`/`Plan`: **check for a running or recent one and continue it via `SendMessage`** rather than spawning a second. A gate that needs judgment a grep can't hold reaches for the hooks reference's `type: \"prompt\"` (a fast model answers) or `type: \"agent\"` hook before any outside classifier, and starts on trial like any new scan, its verdicts logged before they refuse (`skills/roster/learn.md` → the refusal log). Why a row rather than cached prose in the skill: these docs move, and a cached mechanic goes stale silently while reading identical to a checked one — the failure the corollary above describes. A handoff brief is also an agent document, which is what puts `writing-for-agents` in this chain and not only in the row below. |",
+         "| **Orchestration / harness mechanics** (the `lead` skill's own stack: Multi-Agent v2 dispatch (`spawn_agent`, `followup_task`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents`, `fork_turns`), built-in `explorer`/`worker` roles, `update_plan`, `apply_patch`, `exec_command`, `request_user_input`, OpenAI GPT session inheritance, plugin-root resolution, `$kru:<skill>` invocation, hooks/permissions) → **`lead`** | the **Codex docs** (`developers.openai.com/codex` — subagents, skills, hooks, config, auth) → **`codex features list` / `codex --help`** for installed runtime flags and capabilities → **`writing-for-agents`** for any document handed to an agent | The one seat whose stack isn't a framework: everything the lead *does* is harness behavior, so *official sources first* binds it like any builder. Reach for this before asserting a harness fact (what `spawn_agent` accepts, what `fork_turns` isolates, when to use `followup_task` vs `send_message`, how plugins, roles and hooks load, how OpenAI GPT session inheritance works). Why a row rather than cached prose in the skill: Codex's runtime moves, and a cached mechanic goes stale silently while reading identical to a checked one — the failure the corollary above describes. A handoff brief is also an agent document, which is what puts `writing-for-agents` in this chain and not only in the row below. |"),
+    ],
+}
 # a Claude model name never reaches the output: ROSTER.md's model section is replaced
 # (roster_models); elsewhere an id becomes "the session GPT model", and a model's display name
 # (Opus, Sonnet, Haiku, Fable, with or without a version) becomes "a model"
 CLAUDE_MODEL_ID = re.compile(r"claude-(opus|sonnet|haiku|fable)-[0-9][0-9.-]*")
 CLAUDE_MODEL_NAME = re.compile(r"\b(?:Claude )?(?:Opus|Sonnet|Haiku|Fable)(?: [0-9]+(?:\.[0-9]+)*)?\b")
 CLAUDE_MODEL_LEFT = re.compile(r"claude-(?:opus|sonnet|haiku|fable)|\b(?:Opus|Sonnet|Haiku|Fable)\b")
-ROOT_NOTE = ("`<plugin-root>` below is the kru plugin directory: the one that holds `skills/`, "
-             "`references/` and `hooks/`.\n\n")
+ROOT_NOTE_HOOKS = ("`<plugin-root>` below is the kru plugin directory: the one that holds `skills/`, "
+                   "`references/` and `hooks/`.\n\n")
+ROOT_NOTE_NO_HOOKS = ("`<plugin-root>` below is the kru plugin directory: the one that holds `skills/` "
+                      "and `references/`.\n\n")
 FORCE = False                         # --force: install builds even when the installed tree is current
+NO_HOOKS = False                      # --no-hooks: omit hooks/ and hook-only agents/ from the plugin tree
+EXPLICIT_ROOT = None                  # --root <path>: resolve <plugin-root> to <path> directly
+REWORDS_USED = set()
 
 # a seat whose description says it reports and does not edit gets a read-only sandbox
 READ_ONLY_SEAT = re.compile(r"\b(does not edit|no edits)\b|Reports only")
@@ -210,8 +245,15 @@ def rewrite_models(text):
     text = CLAUDE_MODEL_NAME.sub("a model", text)
     return re.sub(r"\b([Aa])n? a model\b", r"\1 model", text)
 
+def root_note():
+    return ROOT_NOTE_NO_HOOKS if NO_HOOKS else ROOT_NOTE_HOOKS
+
 def rewrite(text, root, rel):
     """every rule, for a markdown file the model reads."""
+    for old, new in REWORDS.get(rel, []):
+        if old in text:
+            text = text.replace(old, new)
+            REWORDS_USED.add((rel, old))
     text = rewrite_models(rewrite_root(text, root))
     text = SLASH_SKILL[0].sub(SLASH_SKILL[1], text)
     if rel.startswith(OWN_VOCABULARY):
@@ -250,7 +292,7 @@ def copy_file(src, dst, root, rel):
             text = DOC_TRANSFORMS[rel](text)
         text = rewrite(text, root, rel) if src.suffix == ".md" else rewrite_root(text, root)
         if root == ROOT_TOKEN and src.suffix == ".md" and ROOT_TOKEN in text and "install dir" not in text:
-            text = prepend_note(text, ROOT_NOTE)
+            text = prepend_note(text, root_note())
         write(dst, text)
         shutil.copymode(src, dst)
     else:
@@ -286,11 +328,11 @@ def build_skills(out, root):
         fm = parse_fm(fm_text)
         rel = skill.relative_to(REPO).as_posix()
         manual = fm.get("disable-model-invocation", "").lower() == "true"
-        body = NESTED_BODY if sdir.name in NESTED_PASS else rewrite(body, root, rel)
+        body = rewrite(body, root, rel)
         head = f"---\nname: {fm['name']}\ndescription: {json.dumps(rewrite_models(one_line(fm['description'])), ensure_ascii=False)}\n---\n"
         text = head + body
         if root == ROOT_TOKEN and ROOT_TOKEN in text and "install dir" not in text:
-            text = prepend_note(text, ROOT_NOTE)
+            text = prepend_note(text, root_note())
         write(out / rel, text)
         # a skill the Claude Code plugin keeps off the model's own initiative: Codex runs it only when
         # called as $name, through the per-skill policy file
@@ -317,7 +359,7 @@ def build_roles(out, root):
             die(f"{rel}: name {name!r} differs from the file name")
         body = rewrite(body, root, rel).strip("\n")
         if root == ROOT_TOKEN and ROOT_TOKEN in body:
-            body = ROOT_NOTE.rstrip("\n") + "\n\n" + body
+            body = root_note().rstrip("\n") + "\n\n" + body
         lines = [ROLE_MARK, f"name = {toml_str(name)}", f"description = {toml_str(desc)}"]
         if READ_ONLY_SEAT.search(desc):
             lines.append('sandbox_mode = "read-only"')
@@ -326,8 +368,9 @@ def build_roles(out, root):
         write(out / "roles" / f"{name}.toml", "\n".join(lines) + "\n")
         # the Claude Code seat file stays where the hook scripts look for it: they read it for the
         # seat's existence, its tools line and its return-pass heading. Codex loads no agents/ folder
-        # from a plugin, so nothing here reaches the model
-        write(out / "agents" / f.name, "---\n" + keep_keys(fm_text, ("name", "description", "tools")) + "\n---\n" + body)
+        # from a plugin, so nothing here reaches the model, and --no-hooks omits it completely
+        if not NO_HOOKS:
+            write(out / "agents" / f.name, "---\n" + keep_keys(fm_text, ("name", "description", "tools")) + "\n---\n" + body)
         count += 1
     return count
 
@@ -372,7 +415,10 @@ def up_to_date(tree, root):
     if not marker.is_file():
         return False
     fields = marker_fields(marker)
-    if fields.get("target") not in (None, "codex") or fields.get("provider") != "openai" or fields.get("root") != root:
+    if (fields.get("target") not in (None, "codex")
+            or fields.get("provider") != "openai"
+            or fields.get("hooks") != ("0" if NO_HOOKS else "1")
+            or fields.get("root") != root):
         return False
     return fields.get("version") == (REPO / "VERSION").read_text(encoding="utf-8").strip()
 
@@ -404,6 +450,7 @@ def build(out, root):
     return roles
 
 def build_tree(out, root):
+    REWORDS_USED.clear()
     version = (REPO / "VERSION").read_text().strip()
     claude = json.loads((REPO / ".claude-plugin/plugin.json").read_text())
     manifest = {
@@ -412,13 +459,15 @@ def build_tree(out, root):
         "description": claude["description"],
         "keywords": claude["keywords"],
         "skills": "./skills/",
-        "hooks": "./hooks/hooks.json",
         "interface": {"displayName": "kru", "shortDescription": claude["description"]},
     }
+    if not NO_HOOKS:
+        manifest["hooks"] = "./hooks/hooks.json"
     write(out / ".codex-plugin/plugin.json", json.dumps(manifest, indent=2) + "\n")
     build_skills(out, root)
     roles = build_roles(out, root)
-    build_hooks(out)
+    if not NO_HOOKS:
+        build_hooks(out)
     for name in ROOT_DOCS:
         copy_file(REPO / name, out / name, root, name)
     for d in COPY_DIRS:
@@ -430,7 +479,13 @@ def build_tree(out, root):
         copy_file(REPO / s, out / s, root, s)
     for name in LEGAL:
         shutil.copyfile(REPO / name, out / name)
-    write(out / MARKER, f"root={root}\nversion={version}\nprovider=openai\n")
+    missing = [f"{rel}: {old.splitlines()[0]!r}" for rel, pairs in REWORDS.items()
+               for old, _ in pairs if (rel, old) not in REWORDS_USED]
+    if missing:
+        die("unmatched REWORDS anchor(s) (update scripts/build-codex.sh to match source):\n  "
+            + "\n  ".join(missing))
+    hooks_flag = "0" if NO_HOOKS else "1"
+    write(out / MARKER, f"root={root}\nversion={version}\nprovider=openai\nhooks={hooks_flag}\n")
     return roles
 
 def wrote_role(path):
@@ -532,8 +587,11 @@ def install(home):
     print(f"config.toml is left as it is. To turn the plugin on, add to {home}/config.toml:")
     print(f'  [plugins."{PLUGIN_ID[0]}@{PLUGIN_ID[1]}"]')
     print("  enabled = true")
-    print("If this install changed the build, approve the hooks again in Codex: it stops running a")
-    print("plugin's hooks when any of the plugin's files change.")
+    if NO_HOOKS:
+        print("Installed hooks-free (--no-hooks): no hooks were written.")
+    else:
+        print("If this install changed the build, approve the hooks again in Codex: it stops running a")
+        print("plugin's hooks when any of the plugin's files change.")
 
 # ---- check ---------------------------------------------------------------------------------------
 
@@ -551,6 +609,10 @@ def check(out):
         die(f"{out} is not a Codex tree this script built")
     if fields.get("provider") != "openai":
         fail("expected an OpenAI Codex tree")
+    hooks_flag = fields.get("hooks", "1")
+    if hooks_flag not in ("0", "1"):
+        fail(f"marker has invalid hooks value {hooks_flag!r}")
+    has_hooks = hooks_flag == "1"
     root = fields.get("root", "")
     if not root:
         fail("marker has no root")
@@ -558,13 +620,22 @@ def check(out):
         man = json.loads((out / ".codex-plugin/plugin.json").read_text())
     except Exception as e:
         die(f"manifest does not parse: {e}")
-    for key in ("name", "version", "skills", "hooks"):
+    req_keys = ("name", "version", "skills", "hooks") if has_hooks else ("name", "version", "skills")
+    for key in req_keys:
         if not man.get(key):
             fail(f"manifest has no {key}")
-    for key in ("skills", "hooks"):
+    path_keys = ("skills", "hooks") if has_hooks else ("skills",)
+    for key in path_keys:
         p = man.get(key, "")
         if not p.startswith("./") or not (out / p[2:]).exists():
             fail(f"manifest {key} path {p!r} is not a ./ path to something in the tree")
+    if not has_hooks:
+        if "hooks" in man:
+            fail("hooks-free build manifest must not set hooks")
+        if (out / "hooks").exists():
+            fail("hooks-free build must not contain hooks/")
+        if (out / "agents").exists():
+            fail("hooks-free build must not contain agents/")
     # skills: folder name = frontmatter name, name at most 64 characters, a description, and a policy
     # file exactly where the Claude Code skill keeps the model off it
     src_skills = {p.name: p for p in (REPO / "skills").iterdir() if p.is_dir()}
@@ -602,24 +673,51 @@ def check(out):
     roster = out / "ROSTER.md"
     if not roster.is_file():
         fail("ROSTER.md: missing")
-    elif roster_model_section() not in roster.read_text(encoding="utf-8"):
-        fail("ROSTER.md: expected OpenAI GPT session guidance")
+    else:
+        rtext = roster.read_text(encoding="utf-8")
+        if roster_model_section() not in rtext:
+            fail("ROSTER.md: expected OpenAI GPT session guidance")
+        if "Built-ins: `explorer`" not in rtext:
+            fail("ROSTER.md: expected Codex built-ins (`explorer`, `worker`)")
+    sources = out / "SOURCES.md"
+    if not sources.is_file():
+        fail("SOURCES.md: missing")
+    else:
+        stext = sources.read_text(encoding="utf-8")
+        if "developers.openai.com/codex" not in stext or "claude-code-guide" in stext:
+            fail("SOURCES.md: expected Codex harness chain without claude-code-guide")
+    for native_skill, must_have in (
+        ("lead", ("your stack is Codex itself", "`followup_task`")),
+        ("reflect", ("`spawn_agent`", "`wait_agent`", "`codex exec`")),
+        ("text-fix", ("skills/comment-fix/SKILL.md", "skills/prose-fix/SKILL.md")),
+    ):
+        spath = out / "skills" / native_skill / "SKILL.md"
+        if spath.is_file():
+            stext = spath.read_text(encoding="utf-8")
+            if "needs a Claude Code session" in stext:
+                fail(f"skills/{native_skill}/SKILL.md: still stubbed for Claude Code")
+            for needle in must_have:
+                if needle not in stext:
+                    fail(f"skills/{native_skill}/SKILL.md: missing Codex-native {needle}")
     # hooks: parses, and every command names an adapter hook or a script that is in the tree
-    try:
-        hj = json.loads((out / "hooks/hooks.json").read_text())
-        for event, groups in hj["hooks"].items():
-            for g in groups:
-                for h in g["hooks"]:
-                    m = re.search(r"codex-adapter\.sh\" (\w+) ([\w-]+)", h["command"])
-                    if not m or m.group(1) != event:
-                        fail(f"hooks.json {event}: unreadable command {h['command']!r}")
-                    elif m.group(2) not in ADAPTER_HOOKS and not (out / "hooks" / f"{m.group(2)}.sh").is_file():
-                        fail(f"hooks.json {event}: no hooks/{m.group(2)}.sh in the tree")
-    except Exception as e:
-        fail(f"hooks.json: {e}")
+    hook_count = 0
+    if has_hooks:
+        try:
+            hj = json.loads((out / "hooks/hooks.json").read_text())
+            for event, groups in hj["hooks"].items():
+                for g in groups:
+                    for h in g["hooks"]:
+                        hook_count += 1
+                        m = re.search(r"codex-adapter\.sh\" (\w+) ([\w-]+)", h["command"])
+                        if not m or m.group(1) != event:
+                            fail(f"hooks.json {event}: unreadable command {h['command']!r}")
+                        elif m.group(2) not in ADAPTER_HOOKS and not (out / "hooks" / f"{m.group(2)}.sh").is_file():
+                            fail(f"hooks.json {event}: no hooks/{m.group(2)}.sh in the tree")
+        except Exception as e:
+            fail(f"hooks.json: {e}")
     # leftovers, in what Codex or the model reads: skills, references, root docs, role files and the
     # manifests. hooks/ and scripts/ are programs run as they are, and agents/ is data they read
-    scan = [out / ".codex-plugin/plugin.json", out / "hooks/hooks.json"] + roles
+    scan = [out / ".codex-plugin/plugin.json"] + ([out / "hooks/hooks.json"] if has_hooks else []) + roles
     scan += [out / d for d in ROOT_DOCS]
     for base in ("skills", "references"):
         scan += [f for f in sorted((out / base).rglob("*")) if f.is_file()]
@@ -651,57 +749,205 @@ def check(out):
                 continue
             for m in ref.finditer(f.read_text(encoding="utf-8")):
                 path = m.group(1).rstrip(".")
+                if not has_hooks and path.startswith("hooks/"):
+                    continue
                 if (REPO / path).exists() and not (out / path).exists():
                     fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
     if bad:
         print("\n".join(sorted(set(bad))))
         print(f"build-codex: {len(set(bad))} problem(s)")
         sys.exit(1)
-    print(f"build-codex: ok ({len(built)} skills, {len(roles)} roles, "
-          f"{sum(len(g['hooks']) for gs in hj['hooks'].values() for g in gs)} hook commands)")
+    print(f"build-codex: ok ({len(built)} skills, {len(roles)} roles, {hook_count} hook commands)")
+
+def find_codex():
+    env_bin = os.environ.get("CODEX_BIN", "").strip()
+    if env_bin:
+        return env_bin if os.path.isfile(env_bin) and os.access(env_bin, os.X_OK) else None
+    return shutil.which("codex")
+
+def live_check(out, codex_bin=None):
+    """verify a built plugin tree against the installed Codex CLI (`codex app-server`)."""
+    out = Path(out).resolve()
+    if not out.is_dir() or not (out / MARKER).is_file():
+        die(f"{out} is not a tree this script built")
+    codex = codex_bin or find_codex()
+    if not codex:
+        die("live-check requires `codex` on PATH (or CODEX_BIN)")
+    ver_run = subprocess.run([codex, "--version"], capture_output=True, text=True, timeout=10)
+    if ver_run.returncode != 0:
+        die(f"codex --version failed (exit {ver_run.returncode}): {ver_run.stderr.strip()}")
+    codex_ver = ver_run.stdout.strip()
+    want_skills = len([p for p in (out / "skills").iterdir() if p.is_dir()])
+    want_roles = len(list((out / "roles").glob("*.toml")))
+    tmp = Path(tempfile.mkdtemp(prefix="kru-codex-live-"))
+    try:
+        plugin = tmp / "plugins" / "cache" / PLUGIN_ID[1] / PLUGIN_ID[0] / "local"
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(out, plugin)
+        agents = tmp / "agents"
+        agents.mkdir(parents=True, exist_ok=True)
+        for role in sorted((out / "roles").glob("*.toml")):
+            shutil.copyfile(role, agents / role.name)
+        write(tmp / "config.toml", f'[plugins."{PLUGIN_ID[0]}@{PLUGIN_ID[1]}"]\nenabled = true\n')
+        env = os.environ.copy()
+        env["CODEX_HOME"] = str(tmp)
+        startup = subprocess.run(
+            [codex, "app-server", "--strict-config", "--print-startup-config"],
+            capture_output=True, text=True, env=env, timeout=20,
+        )
+        if startup.returncode != 0:
+            die(f"codex app-server --strict-config failed (exit {startup.returncode}): {startup.stderr.strip()}")
+        proc = subprocess.Popen(
+            [codex, "app-server", "--stdio"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env=env,
+        )
+        try:
+            for req in (
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": {"clientInfo": {"name": "kru-codex-check", "version": "1.0"}}},
+                {"jsonrpc": "2.0", "method": "initialized", "params": {}},
+                {"jsonrpc": "2.0", "id": 2, "method": "skills/list",
+                 "params": {"cwds": [str(tmp)], "forceReload": True}},
+                {"jsonrpc": "2.0", "id": 3, "method": "thread/start",
+                 "params": {"cwd": str(tmp), "ephemeral": True}},
+            ):
+                proc.stdin.write(json.dumps(req) + "\n")
+            proc.stdin.flush()
+            seen = {}
+            deadline = time.monotonic() + 20.0
+            for _ in range(60):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    die("codex app-server timed out waiting for initialize/skills/list/thread/start")
+                ready, _, _ = select.select([proc.stdout], [], [], remaining)
+                if not ready:
+                    die("codex app-server timed out waiting for initialize/skills/list/thread/start")
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if "id" in msg:
+                    seen[msg["id"]] = msg
+                    if len(seen) >= 3:
+                        break
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        for rid, name in ((1, "initialize"), (2, "skills/list"), (3, "thread/start")):
+            if rid not in seen or "error" in seen[rid]:
+                die(f"codex app-server {name} failed: {seen.get(rid)}")
+        entries = seen[2].get("result", {}).get("data", [])
+        skill_errors = [e for d in entries for e in d.get("errors", [])]
+        if skill_errors:
+            die(f"codex skills/list reported errors: {skill_errors}")
+        kru_skills = {s["name"] for d in entries for s in d.get("skills", [])
+                      if s.get("name", "").startswith(f"{PLUGIN_ID[0]}:")}
+        if len(kru_skills) != want_skills:
+            die(f"codex discovered {len(kru_skills)} kru skills, expected {want_skills}")
+        for key in ("kru:lead", "kru:reflect", "kru:text-fix"):
+            if key not in kru_skills:
+                die(f"codex did not discover {key}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    mode = "hooks-free" if marker_fields(out / MARKER).get("hooks") == "0" else "with hooks"
+    print(f"build-codex: live-check ok ({codex_ver}, {mode}, {want_skills} skills, {want_roles} roles)")
 
 USAGE = """\
-usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir>
-       build-codex.sh --install <codex-home> build into <codex-home>/plugins/cache/kru/kru/local and
-                                             write the role files into <codex-home>/agents; writes
-                                             nothing when that tree matches this version and current roles
-       build-codex.sh --install ... --force  build even then (for a source change that keeps the version)
-       build-codex.sh --check <dir>          scan a built tree
-       build-codex.sh --verify               build into a temp dir, check it, remove it
+usage: build-codex.sh [--no-hooks] [--root <path>] <out-dir>
+                                              build the plugin tree into <out-dir>
+       build-codex.sh --install <codex-home> [--no-hooks] [--force]
+                                              build into <codex-home>/plugins/cache/kru/kru/local and
+                                              write the role files into <codex-home>/agents; writes
+                                              nothing when that tree matches this version, hook mode
+                                              and current roles (--force rebuilds anyway)
+       build-codex.sh --check <dir>           scan a built tree
+       build-codex.sh --live-check <dir>      verify a built tree with the installed Codex CLI
+       build-codex.sh --verify                build standard and --no-hooks trees into temp dirs,
+                                              check both (and live-check if codex is on PATH), remove
 exit: 0 done (an install with nothing to do included), 1 failed (source tree, output path, --check
-      problems), 64 bad flags or arguments
+      or --live-check problems), 64 bad flags or arguments
 """
 
+def bad_usage(msg=None):
+    if msg:
+        print(f"build-codex: {msg}\nRun 'build-codex.sh --help' for more.", file=sys.stderr)
+    else:
+        print("build-codex: usage: build-codex.sh [--no-hooks] [--root <path>] <out-dir> | "
+              "--install <codex-home> [--no-hooks] [--force] | --check <dir> | --live-check <dir> | --verify\n"
+              "Run 'build-codex.sh --help' for more.", file=sys.stderr)
+    sys.exit(64)
+
 def main(argv):
-    global FORCE
-    if "--force" in argv:
-        FORCE = True
-        argv = [a for a in argv if a != "--force"]
-    if FORCE and (len(argv) < 2 or argv[1] != "--install"):
-        print("build-codex: --force goes with --install (an install skips the build when the tree it\n"
-              "would write is already there at this version)\nRun 'build-codex.sh --help' for more.", file=sys.stderr)
-        sys.exit(64)
-    if len(argv) == 2 and argv[1] in ("-h", "--help"):
+    global FORCE, NO_HOOKS, EXPLICIT_ROOT
+    args = argv[1:]
+    pos = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--force":
+            FORCE = True
+            i += 1
+        elif a == "--no-hooks":
+            NO_HOOKS = True
+            i += 1
+        elif a == "--root":
+            if i + 1 >= len(args) or not args[i + 1] or args[i + 1].startswith("-"):
+                bad_usage("--root requires a path")
+            EXPLICIT_ROOT = args[i + 1]
+            i += 2
+        else:
+            pos.append(a)
+            i += 1
+    if len(pos) == 1 and pos[0] in ("-h", "--help") and not FORCE and not NO_HOOKS and EXPLICIT_ROOT is None:
         sys.stdout.write(USAGE)
-    elif len(argv) == 2 and argv[1] and not argv[1].startswith("-"):
-        n = build(argv[1], ROOT_TOKEN)
+        return
+    if FORCE and (len(pos) < 1 or pos[0] != "--install"):
+        bad_usage("--force goes with --install (an install skips the build when the tree it\n"
+                  "would write is already there at this version)")
+    if EXPLICIT_ROOT is not None and (len(pos) != 1 or not pos[0] or pos[0].startswith("-")):
+        bad_usage("--root goes with <out-dir>")
+    if NO_HOOKS and len(pos) >= 1 and pos[0] in ("--check", "--live-check", "--verify"):
+        bad_usage(f"--no-hooks does not go with {pos[0]}")
+    if len(pos) == 1 and pos[0] and not pos[0].startswith("-"):
+        root = EXPLICIT_ROOT if EXPLICIT_ROOT is not None else ROOT_TOKEN
+        n = build(pos[0], root)
         version = (REPO / 'VERSION').read_text(encoding="utf-8").strip()
-        print(f"built kru {version} for Codex into {argv[1]} ({n} roles)")
-    elif len(argv) == 3 and argv[1] == "--install" and argv[2] and not argv[2].startswith("-"):
-        install(argv[2])
-    elif len(argv) == 3 and argv[1] == "--check" and argv[2] and not argv[2].startswith("-"):
-        check(argv[2])
-    elif len(argv) == 2 and argv[1] == "--verify":
+        suffix = ", hooks-free" if NO_HOOKS else ""
+        print(f"built kru {version} for Codex into {pos[0]} ({n} roles{suffix})")
+    elif len(pos) == 2 and pos[0] == "--install" and pos[1] and not pos[1].startswith("-"):
+        install(pos[1])
+    elif len(pos) == 2 and pos[0] == "--check" and pos[1] and not pos[1].startswith("-"):
+        check(pos[1])
+    elif len(pos) == 2 and pos[0] == "--live-check" and pos[1] and not pos[1].startswith("-"):
+        live_check(pos[1])
+    elif len(pos) == 1 and pos[0] == "--verify":
         tmp = tempfile.mkdtemp()
+        codex = find_codex()
         try:
-            build(Path(tmp) / "out", ROOT_TOKEN)
-            check(Path(tmp) / "out")
+            NO_HOOKS = False
+            std = Path(tmp) / "std"
+            build(std, ROOT_TOKEN)
+            check(std)
+            if codex:
+                live_check(std, codex)
+            NO_HOOKS = True
+            nh = Path(tmp) / "no-hooks"
+            build(nh, ROOT_TOKEN)
+            check(nh)
+            if codex:
+                live_check(nh, codex)
         finally:
+            NO_HOOKS = False
             shutil.rmtree(tmp, ignore_errors=True)
     else:
-        print("build-codex: usage: build-codex.sh <out-dir> | --install <codex-home> | --check <dir> | --verify\n"
-              "Run 'build-codex.sh --help' for more.", file=sys.stderr)
-        sys.exit(64)
+        bad_usage()
 
 try:
     main(sys.argv)

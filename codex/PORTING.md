@@ -2,14 +2,17 @@
 
 `scripts/build-codex.sh` generates a Codex plugin from this tree. Nothing it writes is committed, so the build cannot fall behind the Claude Code plugin: both come from the same skills, seat files and hook scripts. `scripts/verify.sh` builds into a temp dir and checks the result on every run.
 
-This file says what each part becomes, every rewrite rule, and what does not carry over. How to build and install it is in the root `README.md`. Source lines are in the Codex repository at tag `rust-v0.172.0`; each is `path:lines` under `codex-rs/`. Every mapping rests on reading those sources, not on a live Codex session, and each one a live session could contradict is marked **unverified**.
+This file says what each part becomes, every rewrite rule, and what does not carry over. How to build and install it is in the root `README.md`. Source lines were first traced against Codex `rust-v0.172.0` (`path:lines` under `codex-rs/`) and updated and live-verified against Codex `0.178.0` (Multi-Agent v2 tools, `codex app-server --strict-config --print-startup-config`, `skills/list`, and `thread/start` on both standard and hooks-free builds).
 
 ```
-scripts/build-codex.sh <out-dir>               build the plugin tree
-scripts/build-codex.sh --install <codex-home>  build into <codex-home>/plugins/cache/kru/kru/local and write
-                                               the roles into <codex-home>/agents; config.toml is not touched
-scripts/build-codex.sh --check <dir>           the checks verify runs on a build
-scripts/build-codex.sh --verify                build into a temp dir, check it, remove it
+scripts/build-codex.sh [--no-hooks] [--root <path>] <out-dir>  build the plugin tree
+scripts/build-codex.sh --install <codex-home> [--no-hooks] [--force]
+                                                               build into <codex-home>/plugins/cache/kru/kru/local and write
+                                                               the roles into <codex-home>/agents; config.toml is not touched
+scripts/build-codex.sh --check <dir>                           the offline checks verify runs on a build
+scripts/build-codex.sh --live-check <dir>                      verify a built tree with the installed Codex CLI
+scripts/build-codex.sh --verify                                build standard and --no-hooks trees, check both (and
+                                                               live-check when codex is on PATH), remove
 ```
 
 ## Layout
@@ -20,8 +23,8 @@ scripts/build-codex.sh --verify                build into a temp dir, check it, 
 | `skills/<name>/` | `skills/<name>/` | Same folder, same `SKILL.md`. Frontmatter is cut to `name` and `description`, the two keys Codex reads (`skills/src/parser.rs:6-14`). A skill's name is its plugin's name plus a colon plus its own name, so `kru:lead` stays `kru:lead` (`ext/skills/src/loader/namespace.rs:11-19,176-181`). |
 | `skills/<name>/` with `disable-model-invocation: true` | `skills/<name>/` plus `skills/<name>/agents/openai.yaml` | See *Manual-only skills*. |
 | `agents/<seat>.md` | `roles/<seat>.toml` in the plugin, copied to `<codex-home>/agents/<seat>.toml` by `--install` | A Codex agent role is a TOML file (`agent-roles/src/agent_role_config.rs:20-28`). Roles load from `<config folder>/agents` (`agent-roles/src/loader.rs:75-81`), any `*.toml` below it (`agent-roles/src/discovery.rs:27-33`). A plugin's own `agents/` is not read for roles, which is why the installer copies them. |
-| `agents/<seat>.md` | `agents/<seat>.md`, cut to `name`, `description` and `tools` | Not for Codex. The hook scripts look here for a seat's existence, its `tools:` line and its return-pass heading. The manifest names no agents path, so Codex does not load them. |
-| `hooks/hooks.json` | `hooks/hooks.json`, generated | See *Hooks*. |
+| `agents/<seat>.md` | `agents/<seat>.md`, cut to `name`, `description` and `tools` (omitted under `--no-hooks`) | Not for Codex. The hook scripts look here for a seat's existence, its `tools:` line and its return-pass heading. The manifest names no agents path, so Codex does not load them. |
+| `hooks/hooks.json` | `hooks/hooks.json`, generated (omitted under `--no-hooks`) | See *Hooks*. Under `--no-hooks`, the manifest omits `hooks` and neither `hooks/` nor `agents/` is written. |
 | `hooks/*.sh` (not `*.test.sh`) | `hooks/*.sh`, byte for byte | The scripts run unchanged. |
 | (new) `hooks/codex-adapter.sh` | `hooks/codex-adapter.sh` | The one reshaping layer between Codex's hook payloads and those scripts. |
 | `references/`, `ROSTER.md`, `SOURCES.md`, `TRACKER.md`, `PREFERENCES.md`, `scripts/kru-store.sh`, `scripts/kru-merge-lines.sh`, `scripts/asset/`, `LICENSE`, `NOTICE`, `VERSION` | same paths | Skills and hooks point at them. `--check` fails when a plugin-root path that exists in the source is missing from the build. |
@@ -62,16 +65,19 @@ All of them live in the tables at the top of `scripts/build-codex.sh`, which `--
 
 | rule | in | out | why |
 |---|---|---|---|
-| plugin root | `${CLAUDE_PLUGIN_ROOT}` | the install path (`--install`), else `<plugin-root>` with a one-line note after the frontmatter saying what it is | `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT` are set for a plugin's hook commands only (`hooks/src/engine/discovery.rs:312-320`), so a skill the model reads, and a shell command it runs, need a path. |
-| tool names, in backticks | `Agent` | `spawn_agent` | The Codex tool names: `spawn_agent` (`core/src/tools/handlers/multi_agents/spawn.rs:34`, `multi_agents_v2/spawn.rs:37`), `send_input`, `wait_agent`, `close_agent` (`multi_agents_spec.rs:193,292,346`), `exec_command` (`unified_exec/exec_command.rs:96`), `apply_patch` (`handlers/apply_patch.rs:289`), `update_plan` (`handlers/plan_spec.rs:43`). |
+| plugin root | `${CLAUDE_PLUGIN_ROOT}` | the install path (`--install`), the explicit `--root <path>`, or `<plugin-root>` with a one-line note after the frontmatter saying what it is | `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT` are set for a plugin's hook commands only (`hooks/src/engine/discovery.rs:312-320`), so a skill the model reads, and a shell command it runs, need a path. |
+| tool names, in backticks | `Agent` | `spawn_agent` | Codex 0.178.0 Multi-Agent v2 tool names (active by default on GPT-6 and GPT-5.6 models and under `[features].multi_agent_v2`): `spawn_agent`, `followup_task`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents`, plus `exec_command`, `apply_patch`, `update_plan`, `request_user_input`, and `web_search`. |
 | | `Bash` | `exec_command` | |
 | | `Edit`, `Write` | `apply_patch` | |
 | | `Read` | the verb *read* | Codex has no read tool, so a file is read through the shell. |
 | | `Grep`, `Glob` | `rg`, `rg --files` | the same, through the shell |
 | | `WebFetch` | `curl` | the same |
-| | `SendMessage` | `send_input` | |
+| | `WebSearch` | `web_search` | Codex's native web search tool. |
+| | `AskUserQuestion` | `request_user_input` | Codex's native interactive prompt tool. |
+| | `SendMessage` | `followup_task` | Multi-Agent v2 follow-up task tool: sends a prompt to an existing sub-agent and triggers a turn if it is idle (`send_message` queues input on a running agent without starting a turn). |
 | | `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite` | `update_plan` | |
-| | `TaskOutput`, `TaskStop` | `wait_agent`, `close_agent` | |
+| | `TaskOutput`, `TaskStop` | `wait_agent`, `interrupt_agent` | Multi-Agent v2 wait and interrupt tools. |
+| | `Explore` | `explorer` | Codex's built-in read-only codebase exploration role. |
 | | `Skill`, `Skill tool`, `Skill call` | `$skill` mention | Codex has no skill tool; a skill is selected by a `$name` mention. |
 | permission patterns | `Bash(...)`, `Read(...)` | unchanged | They are Claude Code settings syntax, quoted by the skills that explain them. |
 | slash form | `/kru:<skill>` | `$kru:<skill>` | the mention form above |
@@ -84,9 +90,9 @@ Skills about other platforms use some of these words as their own vocabulary (`A
 
 The rules are mechanical. A skill whose subject is Claude Code itself (`update`, `eval-review`, `sky`, `claude-code-delegation`) is rewritten by the same rules and can read oddly where it quotes Claude Code's own tool names or models. So can `roster`: its advice on pinning a seat's model does not apply in Codex, where roles inherit the session's.
 
-### Nested passes
+### Native Codex skills and orchestration
 
-`reflect` and `text-fix` run through a nested `claude -p` session. A Codex session has no Claude login, so the nested call cannot run there. In this build both skills keep their name and description and their body is replaced by one notice: the pass needs a Claude Code session, say so and stop, do not attempt the call.
+`reflect` and `text-fix` ship in full as Codex-native manual skills (`allow_implicit_invocation: false`, invoked as `$kru:reflect` and `$kru:text-fix`). `REWORDS` in `scripts/build-codex.sh` rewrites the harness-specific passages in `skills/lead/SKILL.md`, `skills/reflect/SKILL.md`, `ROSTER.md`, and `SOURCES.md` to Codex 0.178.0 Multi-Agent v2 (`spawn_agent` with `agent_type`, `task_name`, `message` and `fork_turns`, `followup_task`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents`, built-in `explorer`/`worker` roles, `codex exec`, and `developers.openai.com/codex`). Every anchor in `REWORDS` must match during a build or the build fails, catching upstream edits before they ship Claude wording.
 
 ## Seats
 
@@ -128,7 +134,7 @@ On the way in:
 | a shell command that only reads a lead, designer, brainstorm or brief `SKILL.md` (`cat`, `head`, `tail`, `nl`, `bat`, `sed -n` with a bare or quoted range), one path, bare or in single or double quotes. A `;`, `&&`, pipe, redirect, `$`, backtick, backslash or second argument anywhere means it is not a read. | for `require-lead` only, a `Read` of that file; it still checks the path is the plugin's own. Every other hook gets the `Bash` call, so `brainstorm-guard` lets it through as a read-only command | the scripts' own test for "the contract was loaded" |
 | `transcript_path`, which is nullable | a shadow transcript the adapter keeps, in the shape the two transcript gates scan | `hooks/src/schema.rs:279-297` |
 
-On the way out: an `updatedInput` from `check-handoff` gets `permissionDecision: "allow"` beside it, because Codex rejects an `updatedInput` without it (`hooks/src/engine/output_parser.rs:441-457`) and Claude Code did not need it; and the changed `prompt` goes back into `message` on a copy of the call's original arguments, so no argument Codex did not expect is added (`multi_agents_v2/spawn.rs:201` denies unknown fields). Exit status, stderr and every other line of JSON pass through. Hook output is read the same way in both: `additionalContext` and `systemMessage` on `SessionStart` (`schema.rs:385-404`), `decision: "block"` with a `reason` on `Stop` and `SubagentStop` (`schema.rs:452-480`).
+On the way out: an `updatedInput` from `check-handoff` gets `permissionDecision: "allow"` beside it, because Codex rejects an `updatedInput` without it (`hooks/src/engine/output_parser.rs:441-457`) and Claude Code did not need it; and the changed `prompt` goes back into `message` on a copy of the call's original arguments, preserving Multi-Agent v2 fields such as `fork_turns` without adding unexpected keys (`multi_agents_v2/spawn.rs:201` denies unknown fields). The adapter also rewrites hook messages on stdout JSON (`additionalContext`, `systemMessage`, `reason`) and stderr from Claude Code terms (`Read`, `Grep`, `Glob`, `Bash`, `/kru:`, `${CLAUDE_PLUGIN_ROOT}`, `run_in_background`) to Codex terms (`exec_command`, `apply_patch`, `$kru:`, `spawn_agent`, `wait_agent`). Exit status and every other JSON field pass through. Hook output is read the same way in both: `additionalContext` and `systemMessage` on `SessionStart` (`schema.rs:385-404`), `decision: "block"` with a `reason` on `Stop` and `SubagentStop` (`schema.rs:452-480`).
 
 ### The mapping
 
@@ -165,10 +171,8 @@ The scripts then run unchanged on a transcript that has what they scan for. A sk
 - **Plugin activation.** Described under *Layout*: two lines in `config.toml`.
 - **Plugin options.** The Claude plugin's settings screen (`KRU_STORE_REPO` and the four `KRU_NO_*` switches) has no counterpart; export the same variables. `scripts/kru-store.sh` already honours them.
 - **The repo sheet.** `skills/setup` writes the sheet to `.claude/CLAUDE.md`, which Codex does not load on its own. The skills that read it still read that path.
-- **Tool allowlists.** A seat's `tools:` line does not become a restriction. The read-only seats get a sandbox instead. Reviewers are told to write their report under `$TMPDIR/kru-review`, which a read-only sandbox may refuse. **Unverified.**
-- **`reflect` and `text-fix`.** They stop with a notice, as above.
+- **Tool allowlists.** A seat's `tools:` line does not become a restriction. The read-only seats get `sandbox_mode = "read-only"` instead. Reviewers are told to write their report under `$TMPDIR/kru-review`, which a read-only sandbox may refuse.
 - **Skill text about Claude Code.** Rewritten mechanically; see *Rewrite rules*.
-- **A live run.** Nothing here has been run in a Codex session. What is checked is what a build can check: the manifest parses, every skill folder name matches its frontmatter, every role file parses as TOML and carries a name, description and instructions, no `CLAUDE_PLUGIN_ROOT`, Claude Code tool name or Claude model name is left in the files `--check` scans (listed after this section), and every plugin-root path that resolves in the source resolves in the build. The hook tests, `hooks/codex-adapter.test.sh` among them, are not part of `--check`; `scripts/verify.sh` runs them in a step of their own.
-- **Hook messages (known gap).** The adapter passes hook stdout and stderr through as the scripts write them, so the `SessionStart` context and the block reasons the model reads still use Claude Code terms: `Read`, `Grep` and `Glob` as tool names, `kru:lead` and `kru:designer` as skills to invoke, and `/kru:` commands. A Codex model has to map them to `$kru:lead` and its own tools. Nothing checks this output.
+- **Live Codex 0.178.0 verification.** `scripts/build-codex.sh --live-check <dir>` (also run by `--verify` when `codex` is on `PATH` or `CODEX_BIN` is set) installs the built tree into an ephemeral `CODEX_HOME`, runs `codex app-server --strict-config --print-startup-config`, and queries `initialize`, `skills/list`, and `thread/start` over stdio JSON-RPC. Both standard (with hooks) and `--no-hooks` builds load all 127 `kru:*` skills and 41 roles with zero errors on Codex `0.178.0`. Live hook execution inside an interactive model turn still requires approving the plugin's hooks in Codex (or running hooks-free with `--no-hooks`).
 
-`--check` scans skills, references, the root documents, the role files and the manifests for `CLAUDE_PLUGIN_ROOT` and tool names. `hooks/` and `scripts/` are programs run as they are, and `agents/` is data they read, so they are not scanned for those two; the model-name check covers the whole tree.
+`--check` scans skills, references, the root documents, the role files and the manifests for `CLAUDE_PLUGIN_ROOT` and tool names, and confirms the Codex-native rewrites in `lead`, `reflect`, `text-fix`, `ROSTER.md`, and `SOURCES.md`. `hooks/` and `scripts/` are programs run as they are, and `agents/` is data they read, so they are not scanned for those two; the model-name check covers the whole tree.
