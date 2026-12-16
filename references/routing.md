@@ -113,6 +113,10 @@ TanStack Table). So adding a skill here is a row plus the skill, and the seat fi
 | `valibot` | `valibot` |
 | `@conform-to/react` | `conform` |
 | `react-hook-form` | `react-hook-form` |
+| `effect` resolves to v4 in the target workspace | `effect-v4` · since v0.286.0 |
+| Effect v4 with imports from `effect/ui` or its subpaths, or a task explicitly adopting Effect UI | `effect-ui` alongside `effect-v4` — Effect's own HTML/DOM UI framework, separate from React, Svelte and `@ui-sdk/*` · since v0.286.0 |
+| `@ui-sdk/*` or a task explicitly adopting Vercel Labs UI SDK | `ui-sdk` — the repo has settled its primitive library (brownfield defers to `@ui-sdk/*` over ambient `ark-ui`, and a repo on `shadcn`/`base-ui`/`ark-ui` keeps its existing library unless adopting UI SDK) · since v0.286.0 |
+| Binding a UI SDK primitive, replacing a slot or repairing a wrapper over `@ui-sdk/core` | `ui-sdk-primitives` — brief-named alongside `ui-sdk` when extending or repairing primitives/wrappers · since v0.286.0 |
 | `xstate` | `xstate` |
 | `@xstate/react` | `xstate-react` |
 | `react-email` or `@react-email/*` | `react-email` |
