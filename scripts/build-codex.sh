@@ -775,7 +775,7 @@ def live_check(out, codex_bin=None):
         die("live-check requires `codex` on PATH (or CODEX_BIN)")
     ver_run = subprocess.run([codex, "--version"], capture_output=True, text=True, timeout=10)
     if ver_run.returncode != 0:
-        detail = (ver_run.stderr or ver_run.stdout).strip()
+        detail = ver_run.stderr.strip() or ver_run.stdout.strip()
         die(f"codex --version failed (exit {ver_run.returncode}): {detail}")
     codex_ver = ver_run.stdout.strip()
     want_skills = len([p for p in (out / "skills").iterdir() if p.is_dir()])
@@ -797,7 +797,7 @@ def live_check(out, codex_bin=None):
             capture_output=True, text=True, env=env, timeout=20,
         )
         if startup.returncode != 0:
-            detail = (startup.stderr or startup.stdout).strip()
+            detail = startup.stderr.strip() or startup.stdout.strip()
             die(f"codex app-server --strict-config failed (exit {startup.returncode}): {detail}")
         with tempfile.TemporaryFile() as err_file:
             proc = subprocess.Popen(
@@ -834,7 +834,7 @@ def live_check(out, codex_bin=None):
                             msg = json.loads(raw_line.decode("utf-8", errors="replace"))
                         except ValueError:
                             continue
-                        if isinstance(msg, dict) and "id" in msg:
+                        if isinstance(msg, dict) and type(msg.get("id")) is int and msg["id"] in (1, 2, 3):
                             seen[msg["id"]] = msg
                             if len(seen) >= 3:
                                 break
@@ -981,6 +981,6 @@ def main(argv):
 
 try:
     main(sys.argv)
-except OSError as e:                     # a path that can't be read or written: one line, not a traceback
+except (OSError, subprocess.SubprocessError) as e:  # path or child failure: one line, not a traceback
     die(str(e))
 PY

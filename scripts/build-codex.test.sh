@@ -108,7 +108,7 @@ check "--no-hooks omits hooks/, agents/ and manifest.hooks while keeping all ski
 '
 nh_only="$sandbox/no-hooks-only"
 bash "$build" --no-hooks "$nh_only" >/dev/null 2>&1; c=$?
-check "standalone --no-hooks uses the hooks-free root note and passes --check" '[ "$c" -eq 0 ] && bash "$build" --check "$nh_only" >/dev/null 2>&1 && grep -qF "holds \`skills/\` and \`references/\`." "$nh_only/skills/reflect/SKILL.md" && ! grep -qF "and \`hooks/\`." "$nh_only/skills/reflect/SKILL.md"' "exit $c"
+check "standalone --no-hooks uses the hooks-free root note and passes --check" '[ "$c" -eq 0 ] && bash "$build" --check "$nh_only" >/dev/null 2>&1 && grep -q "holds .skills/. and .references/." "$nh_only/skills/reflect/SKILL.md" && ! grep -q "and .hooks/." "$nh_only/skills/reflect/SKILL.md"' "exit $c"
 root_only="$sandbox/root-only"
 bash "$build" --root /opt/kru-hooks "$root_only" >/dev/null 2>&1; c=$?
 check "standalone --root resolves paths while keeping hooks" '[ "$c" -eq 0 ] && bash "$build" --check "$root_only" >/dev/null 2>&1 && [ -d "$root_only/hooks" ] && grep -qx "hooks=1" "$root_only/.kru-codex-build" && grep -qF "/opt/kru-hooks/references/routing.md" "$root_only/skills/lead/SKILL.md"' "exit $c"
@@ -474,6 +474,9 @@ if args[:2] == ["app-server", "--stdio"]:
     if mode == "crash":
         print("app-server crashed on startup", file=sys.stderr)
         sys.exit(1)
+    for _ in range(4):
+        if not sys.stdin.readline():
+            break
     home = Path(os.environ["CODEX_HOME"])
     plugin = home / "plugins" / "cache" / "kru" / "kru" / "local"
     skills = [{"name": f"kru:{d.name}"} for d in sorted((plugin / "skills").iterdir()) if d.is_dir()]
@@ -508,6 +511,8 @@ msg=$(CODEX_BIN="$stub" STUB_MODE=missing-skill bash "$build" --live-check "$out
 check "--live-check fails when a skill is missing from discovery" '[ "$c" -eq 1 ] && grep -qF "codex discovered" <<< "$msg"' "exit $c [$msg]"
 msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$sandbox/other" 2>&1); c=$?
 check "--live-check refuses a directory this script did not build" '[ "$c" -eq 1 ] && grep -qF "is not a tree this script built" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" bash "$build" --verify 2>&1); c=$?
+check "--verify runs live-check on both standard and hooks-free trees when CODEX_BIN is set" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, with hooks," <<< "$msg" && grep -qF "live-check ok (codex-cli 0.178.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
 mkdir -p "$sandbox/old-agy" && printf 'root=/tmp/x\ntarget=agy\nversion=0.1.0\n' > "$sandbox/old-agy/.kru-codex-build"
 msg=$(bash "$build" --check "$sandbox/old-agy" 2>&1); c=$?
 check "--check refuses an older non-Codex build marker" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is not a Codex tree"' "exit $c [$msg]"
