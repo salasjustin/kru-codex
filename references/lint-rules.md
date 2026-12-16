@@ -10,6 +10,11 @@ Every mechanism here is a tool the team already runs. A rule the repo's own tool
 prose in its seat.
 
 ## Wiring a row
+- **A Vite+ repo (`vite-plus`) holds rules in the `lint` block of `vite.config.ts`** (Oxlint: rule
+  severities, `overrides`, `jsPlugins`) rather than `biome.json`. A Biome-named row below wires there
+  when Oxlint's docs (oxc.rs) list a rule of the same meaning, scoped by `lint.overrides`; a GritQL plugin has no
+  documented Oxlint counterpart, so its row becomes a JS plugin (`skills/vite-plus/references/migrate.md`
+  → *Biome, by hand*) or stays prose in its seat.
 - **The owner by tool**: Biome, ESLint (brownfield), GritQL plugins, `tsconfig` flags and the
   script rows → `toolchain-engineer`; `ruff`/`mypy` → `python-developer`; `zig fmt` → `zig-developer`; `go vet`/`golangci-lint`
   → `go-fullstack-builder`; `sveltekit({...})` in `vite.config.ts` → `sveltekit-builder`.

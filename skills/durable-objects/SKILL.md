@@ -31,7 +31,7 @@ Fetch the relevant doc page when implementing features.
 - Creating new Durable Object classes for stateful coordination
 - Implementing RPC methods, alarms, or WebSocket handlers
 - Reviewing existing DO code for best practices
-- Configuring wrangler.jsonc/toml for DO bindings and migrations
+- Configuring DO bindings and exports (`worker.env` / `worker.exports` in `cloudflare.config.ts`; wrangler.jsonc in a Wrangler project)
 - Writing tests with Cloudflare’s Vitest integration
 - Designing sharding strategies and parent-child relationships
 
@@ -63,7 +63,10 @@ Search: `blockConcurrencyWhile`, `idFromName`, `getByName`, `setAlarm`, `sql.exe
 
 ## Quick Reference
 
-### Wrangler Configuration
+### Worker Configuration
+
+> **Config form.** Examples here use the Wrangler form. In a `cf` project the same bindings go under `worker.env` in `cloudflare.config.ts` with the matching `bindings` builder (Durable Object exports under `worker.exports`); use `cf dev`, `cf build`, `cf deploy` and the Vite+ `vp` scripts, and do not add a Wrangler file. See the `cf` skill's command and config map.
+
 
 ```jsonc
 // wrangler.jsonc

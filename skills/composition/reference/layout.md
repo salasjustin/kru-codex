@@ -15,6 +15,24 @@
 **Rule:** more space is the cheapest separator and adds no UI. Next, a background one step apart. Next, a shadow on a surface that already differs from the page. A border comes last.
 **Check:** every border on the artboard does a job neither spacing nor a background step already does. Where two separators stack on one edge, cut one.
 
+## A group keeps an edge when its lines go
+
+**Default it corrects:** dividers removed for being too many, with nothing in their place, so the groups lose their edges and the screen reads as lines of text scattered on one ground.
+**Rule:** a reader can draw a box around every group by eye. When a line goes, the group's edge comes from a surface or tint one step off the page, or from a gap around it at least twice the gaps inside it. A heading alone does not bound a group.
+**Check:** on the grayscale screenshot, trace each group on the frame; every group's edge is visible, and each traced box matches one group.
+
+## A row's parts sit within a reading width
+
+**Default it corrects:** a list row stretched to the frame, with its name at the left edge and its status, time or account pushed to the right edge, so a part sits closer to the next row's or column's item than to its own.
+**Rule:** a row's parts stay together inside a reading width set by their content, whatever the frame's width. A wide frame takes the extra room as a margin, a second column or a side panel, never as gaps inside the row. A grid of items keeps each item's parts nearer each other than the next item.
+**Check:** at the widest artboard, the largest gap inside each row is at most half the gap between rows, and every part sits nearer its own item than any other.
+
+## Indent only for a nested level
+
+**Default it corrects:** a second line set under the text beside an icon or status glyph, a body set in from its heading, an error message set in under its warning icon, so the group has two left edges and reads as a level it isn't.
+**Rule:** every part of a group starts at the group's left edge. An indent marks a real nested level (a child item, a reply, a subtask) and nothing else. Under an icon, the second line returns to the icon's edge.
+**Check:** list each indent on the artboard with the nested level it marks; one with none is the defect.
+
 ## A container matches the group it contains
 
 **Default it corrects:** a card drawn around a layout slot rather than a unit of meaning — related items split across two cards, or unrelated ones sharing one because they happened to sit side by side.

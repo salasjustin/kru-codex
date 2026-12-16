@@ -5,6 +5,9 @@ license: MIT
 user-invocable: false
 ---
 
+<!-- vendored from `remix-run/react-router` main:.agents/skills/react-router @ 8f364c8 (MIT; upstream unchanged since 2026-06-16 and has no v8 coverage on 2026-12-12). Re-download SKILL.md + references/*.md from https://raw.githubusercontent.com/remix-run/react-router/main/.agents/skills/react-router/.
+     deviations, re-applied on re-sync: (1) `user-invocable: false` added to the frontmatter; (2) the `references/v8.md` row in *Skill References*; `references/v8.md` itself is Kru-authored and is kept as is. -->
+
 # React Router
 
 React Router is mode-specific. Before changing an app, identify the mode, load the matching reference, then read the installed docs for the installed package version.
@@ -110,6 +113,7 @@ Load the relevant reference after identifying the mode:
 | `references/data-mode.md`        | Data Mode or RSC Data base behavior           |
 | `references/declarative-mode.md` | Declarative Mode                              |
 | `references/rsc.md`              | Any unstable RSC app                          |
+| `references/v8.md`               | `react-router` 8.x, or a v7 → v8 upgrade (Kru) |
 
 ## Mode Migration Doc Index
 

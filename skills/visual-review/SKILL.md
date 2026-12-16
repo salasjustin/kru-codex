@@ -69,6 +69,7 @@ Run an axis only when the component's cue matches it; say which you dropped and 
 - **Finish** — radii, borders, shadows, image edges and icon weight read `${CLAUDE_PLUGIN_ROOT}/skills/ui-polish/SKILL.md`; line height, measure, tracking and numerals read `${CLAUDE_PLUGIN_ROOT}/skills/typography/SKILL.md`.
 
 **Always HIGH once seen**, listed every time and never dropped by a cap on the report:
+- An element, layout or behaviour that no mockup shows. It is never accepted as a build choice: the fix is a canvas revision first (`${CLAUDE_PLUGIN_ROOT}/references/design-spec.md` → *Build only what is drawn*), or removal.
 - An interactive control with no accessible name; a keyboard-reachable control with no visible focus indicator; a control or path reachable by pointer but not by keyboard.
 - Motion or auto-playing content that ignores `prefers-reduced-motion`.
 - Content or a control clipped, overlapped or unreachable at 320px width or 200% zoom.

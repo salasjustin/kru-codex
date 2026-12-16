@@ -24,9 +24,9 @@ The task states the goal, the constraints, the done-check and the proof to retur
 
 ## Review before merge
 
-Before a merge, run `claude ultrareview [PR number | base branch]` from the clone. It is a cloud-hosted multi-agent review, independent of the builder. Fix each finding, or dismiss it with a reason, and put a short summary of the review in the merge request.
+Before a merge, run `claude ultrareview [PR number | base branch]` from the clone. It is a cloud-hosted multi-agent review, independent of the builder. Fix each finding, or dismiss it with a reason, and put a short summary of the review in a comment on the merge request.
 
-Done when every finding is fixed or dismissed with a reason, and the summary is in the request.
+Done when every finding is fixed or dismissed with a reason, and the summary is in that comment.
 
 ## After the run
 

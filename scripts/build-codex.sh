@@ -70,7 +70,7 @@ CLAUDE_ONLY = set(TOOL_NAMES) | {"Skill", "WebSearch", "NotebookEdit", "AskUserQ
 # skills about other platforms use these words as their own vocabulary (Cloudflare's `Agent` and
 # `Workflow` classes), so the tool-name rules skip them
 OWN_VOCABULARY = ("skills/workers-best-practices/", "skills/agents-sdk/", "skills/cloudflare/",
-                  "skills/durable-objects/", "skills/wrangler/", "skills/nextjs-on-cloudflare/")
+                  "skills/durable-objects/", "skills/nextjs-on-cloudflare/")
 # Codex mentions a skill as $name, and a plugin's skills carry the plugin name as a prefix
 SLASH_SKILL = (re.compile(r"(?<![\w/.:$-])/kru:([a-z][a-z0-9-]*)"), r"$kru:\1")
 SKILL_TOOL = (re.compile(r"`Skill`( tool| call)?"), "`$skill` mention")
@@ -192,10 +192,9 @@ AGY_NESTED_BODY = ("\n**This pass needs a Claude Code session.** It starts a nes
                    "Do not attempt the nested call.\n")
 AGY_PLUGIN_DIR = ".gemini/config/plugins/kru"   # under <home>: where --install writes the plugin
 AGY_BODY_CAP = 24000                  # Antigravity drops the rest of a skill body past this, with no message
-# skills over the cap today (KRU-129 splits them upstream). they build with a printed warning, and
-# nothing else may join them: a skill over the cap and not listed fails the build, and a listed skill
-# that fits again fails it too, so this set only ever shrinks
-AGY_OVER_CAP = {"lead", "sky", "setup", "turborepo", "cloudflare"}
+# skills allowed over the cap during a split. none today: every skill fits under 24,000 bytes.
+# a skill over the cap and not listed fails the build, and a listed skill that fits again fails too.
+AGY_OVER_CAP = set()
 AGY_TIERS = ("pro", "flash", "inherit")   # the whole model vocabulary a seat validates against
 AGY_EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
 AGY_FLAT_EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")   # entries with no matcher group
@@ -640,7 +639,7 @@ def agy_cap_problem(name, size):
         return "stale", f"skills/{name}/SKILL.md: body is {size} bytes and fits; remove {name!r} from AGY_OVER_CAP"
     if size > AGY_BODY_CAP:
         return "known", (f"skills/{name}/SKILL.md: body is {size} bytes, {size - AGY_BODY_CAP} over the "
-                         f"{AGY_BODY_CAP} Antigravity keeps; the rest is cut at load (known, KRU-129)")
+                         f"{AGY_BODY_CAP} Antigravity keeps; the rest is cut at load (listed in AGY_OVER_CAP)")
     return None
 
 def agy_cap(name, size):
@@ -1560,7 +1559,7 @@ def check_agy(out):
             if (REPO / path).exists() and not (out / path).exists():
                 fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
     # Antigravity's own validator reads the tree offline and needs no sign-in; the sandbox and CI have none.
-    # not --strict: that fails on warnings, and the AGY_OVER_CAP bodies are warnings there, already held above.
+    # not --strict: that fails on advisory warnings (such as missing logo); body caps are held above.
     # HOME is a throwaway so the run never reads or writes the user's ~/.gemini
     agy = shutil.which("agy") or shutil.which("antigravity")
     note = "antigravity plugin validate: skipped, no agy or antigravity binary on PATH"

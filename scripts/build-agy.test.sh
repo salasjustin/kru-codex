@@ -68,7 +68,7 @@ check "a Claude model id becomes a tier: sonnet -> flash, haiku -> flash, an id 
 tools_of() { seat_head "$sandbox/maps/agents/$1.md" | sed -n '/^tools:/,/^[a-z]*:/p' | grep '^  - ' | sed 's/^  - //' | tr '\n' ' '; }
 check "tool names map: Read Write Edit Bash Grep WebSearch WebFetch Agent NotebookEdit, with no repeat, and Glob, Skill and mcp__ tools dropped" '[ "$(tools_of hono-builder)" = "read_file write_file edit_file run_command grep_files search_web read_url_content invoke_subagent notebook_edit " ]' "[$(tools_of hono-builder)]"
 check "the built tree with those seats passes its own check" 'bash "$src/scripts/build-codex.sh" --target agy --check "$sandbox/maps" >/dev/null 2>&1'
-check "a backticked Claude tool name in prose becomes its Antigravity name, and the dispatch tool is invoke_subagent" '! grep -rq "\`Agent\`\|\`Bash\`\|\`Read\`\|\`WebFetch\`" "$out/skills/lead" "$out/agents" && grep -q "\`invoke_subagent\`" "$out/skills/lead/SKILL.md"'
+check "a backticked Claude tool name in prose becomes its Antigravity name, and the dispatch tool is invoke_subagent" '! grep -rq "\`Agent\`\|\`Bash\`\|\`Read\`\|\`WebFetch\`" "$out/skills/lead" "$out/agents" && grep -q "\`invoke_subagent\`" "$out/skills/lead/references/dispatch-brief.md"'
 check "Claude Code's own surfaces keep their words: a skill about its CLI, Sky's approvalPolicy and Go's rand Read are not rewritten" 'grep -q "\`Bash\`\|session_id" "$out/skills/claude-code-delegation/SKILL.md" && grep -q "A bare \`Bash\`" "$out/skills/sky/SKILL.md" && grep -q "removes \`Read\`" "$out/skills/go/reference/versions.md"'
 check "a payload key named in prose is Antigravity's, and CLAUDE_PLUGIN_ROOT is gone" '! grep -rq "CLAUDE_PLUGIN_ROOT" "$out/skills" "$out/agents" "$out/references" && ! grep -rqE "\b(tool_input|transcript_path|hook_event_name|stop_hook_active)\b" "$out/agents" "$out/references"'
 check "Claude-only passages say what differs: no SubagentStop, and the model section is the tier table" 'grep -q "Antigravity has no \`SubagentStop\` event" "$out/agents/dispatch-auditor.md" && grep -q "Antigravity takes three model tiers" "$out/ROSTER.md" && ! grep -q "claude-opus-5-5" "$out/ROSTER.md" && grep -q "log-return\.sh. is not wired" "$out/ROSTER.md"'
@@ -93,12 +93,16 @@ check "a skill body of exactly 24000 bytes builds" '[ "$c" -eq 0 ] && [ -f "$san
 bigskill 24001
 msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/big25" 2>&1); c=$?
 check "a skill body of 24001 bytes fails the build, names the skill and the size, and leaves no tree" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -qF "skills/zz-big/SKILL.md: body is 24001 bytes, over the 24000" && [ ! -e "$sandbox/big25" ]' "exit $c: $msg"
+sed -i 's/^AGY_OVER_CAP = .*/AGY_OVER_CAP = {"zz-big"}/' "$src/scripts/build-codex.sh"
+bash "$src/scripts/build-codex.sh" --target agy "$sandbox/warn" 2>"$sandbox/warn-stderr" >"$sandbox/warn-stdout"; c=$?
+check "a listed over-cap skill builds with its warning on stderr and none on stdout" '[ "$c" -eq 0 ] && [ -f "$sandbox/warn/skills/zz-big/SKILL.md" ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/warn-stderr")" = 1 ] && grep -q "warning: skills/zz-big/SKILL.md: body is 24001 bytes" "$sandbox/warn-stderr" && ! grep -q "warning" "$sandbox/warn-stdout" && grep -q "^built kru " "$sandbox/warn-stdout"' "exit $c stderr: $(cat "$sandbox/warn-stderr") stdout: $(cat "$sandbox/warn-stdout")"
+bash "$src/scripts/build-codex.sh" --target agy --check "$sandbox/warn" 2>"$sandbox/warn-chk-stderr" >"$sandbox/warn-chk-stdout"; c=$?
+check "a built tree with a listed over-cap skill passes --check with its warning on stderr and none on stdout" '[ "$c" -eq 0 ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/warn-chk-stderr")" = 1 ] && grep -q "warning: skills/zz-big/SKILL.md: body is 24001 bytes" "$sandbox/warn-chk-stderr" && ! grep -q "warning" "$sandbox/warn-chk-stdout" && grep -q "ok, agy (" "$sandbox/warn-chk-stdout"' "exit $c stderr: $(cat "$sandbox/warn-chk-stderr") stdout: $(cat "$sandbox/warn-chk-stdout")"
 rm -rf "$src/skills/zz-big"
-warn=$(agy "$sandbox/warn" 2>&1)
-check "the skills known to be over today build with a warning each, and are the five KRU-129 is splitting" 'for s in lead sky setup turborepo cloudflare; do printf "%s" "$warn" | grep -q "warning: skills/$s/SKILL.md: body is [0-9]* bytes" || exit 1; done; [ "$(printf "%s\n" "$warn" | grep -c "^build-codex: warning: ")" = 5 ]' "$warn"
-agy "$sandbox/streams" 2>"$sandbox/stderr" >"$sandbox/stdout"
-check "the over-cap warnings go to stderr and none reach stdout, where the build prints its result" '[ "$(grep -c "^build-codex: warning: " "$sandbox/stderr")" = 5 ] && ! grep -q "warning" "$sandbox/stdout" && grep -q "^built kru " "$sandbox/stdout"' "stderr: $(cat "$sandbox/stderr") stdout: $(cat "$sandbox/stdout")"
-sed -i 's/^AGY_OVER_CAP = {/AGY_OVER_CAP = {"tdd", /' "$src/scripts/build-codex.sh"
+cp "$build" "$src/scripts/build-codex.sh"
+agy "$sandbox/streams" 2>"$sandbox/stderr" >"$sandbox/stdout"; c=$?
+check "a clean build emits no over-cap warnings on stderr or stdout" '[ "$c" -eq 0 ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/stderr")" = 0 ] && ! grep -q "warning" "$sandbox/stdout" && grep -q "^built kru " "$sandbox/stdout"' "exit $c stderr: $(cat "$sandbox/stderr") stdout: $(cat "$sandbox/stdout")"
+sed -i 's/^AGY_OVER_CAP = .*/AGY_OVER_CAP = {"tdd"}/' "$src/scripts/build-codex.sh"
 msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/stale" 2>&1); c=$?
 check "a listed skill that fits again fails the build, so the list only shrinks" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "remove .tdd. from AGY_OVER_CAP"' "exit $c: $msg"
 cp "$build" "$src/scripts/build-codex.sh"

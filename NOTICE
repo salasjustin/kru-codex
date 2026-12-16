@@ -18,10 +18,11 @@ copies deviate from upstream — is in `SOURCES.md` → *Vendored resources*.
 | `coreyhaines31/marketingskills` | MIT | `skills/copywriting/`, `skills/copy-editing/`, `skills/cro/` |
 | `vercel/turborepo` | MIT (`skills/turborepo/LICENSE`) | `skills/turborepo/` |
 | `shadcn-ui/ui` | MIT | `skills/shadcn/` |
-| `cloudflare/skills` | Apache-2.0 (`LICENSE` per directory) | `skills/cloudflare/`, `skills/wrangler/` |
+| `cloudflare/skills` | Apache-2.0 (`LICENSE` per directory) | `skills/cloudflare/`, `skills/cf/` |
 | `honojs/skills` | MIT (`skills/hono/LICENSE`) | `skills/hono/` |
 | `tursodatabase/agent-skills` | MIT (`LICENSE` per directory) | `skills/turso-db/`, `skills/turso-cloud/` |
 | `Leonxlnx/taste-skill`, `Leonxlnx/taste-skill-classics` | MIT | `references/ai-tells-design.md` (adapted, not verbatim) |
+| `henkisdabro/wookstar-claude-plugins` | MIT (`skills/testing/reference/LICENSE-henkisdabro`) | `skills/testing/reference/pruning.md` (team-adapted, not verbatim) |
 | `dgreenheck/webgpu-claude-skill` | MIT per the upstream README; no license file upstream | `skills/webgpu-threejs-tsl/` |
 
 Everything else in this repository is original work under the MIT license above:

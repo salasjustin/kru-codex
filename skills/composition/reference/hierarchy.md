@@ -35,6 +35,18 @@
 **Rule:** choose the tag for the outline and the size for the rank. Where the content names itself, the title can stay in the markup and leave the screen visually.
 **Check:** a section title is never the loudest thing in its section unless reading it is the task.
 
+## A section heading reads as a heading
+
+**Default it corrects:** a section heading drawn as a small grey label at the size and ink of the metadata, so the sections run together and the screen has one size for everything.
+**Rule:** the screen uses the sizes of the repo's own scale, with a clear step between each; a repo with no scale gets four or five (as a start: page title, section heading, item main text, secondary, meta; `typography` → `reference/spacing-and-sizing.md` holds a starting scale). A section heading that stays on screen sits a size step above its items' main text, or at that size with a weight and ink step, and it may still sit below the figure the section exists to show.
+**Check:** list the sizes the artboard uses by role; a size off the repo's scale (or, with no scale, more than five), two roles a pixel or two apart, or a section heading at the meta size and ink is the defect.
+
+## Every group has one main item
+
+**Default it corrects:** a row whose name, status, account and count share one size, weight and ink, so nothing in the group leads and the eye reads it part by part.
+**Rule:** each kind of group (a row, a card, a panel) has one main part, the one its person scans for, set apart by size, weight or ink; the rest sit a step quieter. Two parts may lead together only when they read as one phrase, such as a name and its state.
+**Check:** for each kind of group, name the main part and what makes it lead; a group with none, or with every part at one size and ink, is the defect.
+
 ## Displayed data is labelled only where format and context can't label it
 
 **Default it corrects:** a `Label: value` grid for every field, giving the label and the value equal weight so nothing leads.

@@ -57,7 +57,7 @@ An item's comments are project management: a reader gets where it stands from th
 Only the `In review: <PR url>` and done comments of *Status flow* name the PR.
 
 The rest goes where its readers look:
-- Code, commits, CI runs and review findings: the PR, in its body, threads and checks.
+- Code, commits, CI runs and review findings: the PR. The change and its evidence go in the body, review findings in threads, CI in checks.
 - Run state, such as agent ids, run ids and watcher state: the runner that owns the run (on Sky, `sky status <agent>`).
 - Reports, briefs and plans: the plan store, at the path `scripts/kru-store.sh` resolves (`${CLAUDE_PLUGIN_ROOT}/references/store.md`).
 - Approval and watcher logs: your session's own scratch, outside the store's `notes/`.

@@ -1,5 +1,7 @@
 # Configuration
 
+> **Config form.** Examples here use the Wrangler form. In a `cf` project the same bindings go under `worker.env` in `cloudflare.config.ts` with the matching `bindings` builder (Durable Object exports under `worker.exports`); use `cf dev`, `cf build`, `cf deploy` and the Vite+ `vp` scripts, and do not add a Wrangler file. See the `cf` skill's command and config map.
+
 Fetch https://developers.cloudflare.com/agents/runtime/operations/configuration/index.md for complete documentation.
 
 ## Wrangler Config (`wrangler.jsonc`)
