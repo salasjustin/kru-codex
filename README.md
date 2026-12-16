@@ -6,9 +6,9 @@
 
 *(said “crew”)*
 
-**kru for Codex, and for fx.** Your engineering department, as a Codex plugin: kru's skills, its specialist seats as agent roles, and its hooks, built for Codex and the models you run it on. The same build also writes kru for [fx](https://github.com/vercel-labs/fx) (Vercel Labs' coding agent, a runtime in Sky): skills, seats as agent profiles, and kru's rules as instructions. See [*kru for fx*](#kru-for-fx).
+**kru for Codex.** Your engineering department, as a Codex plugin: kru's skills, its specialist seats as agent roles, and its hooks, built for Codex and the models you run it on.
 
-This repo tracks [kru](https://github.com/ap-justin/kru), the Claude Code plugin, as its `upstream` remote. Nothing is ported by hand: `scripts/build-codex.sh` generates the Codex plugin, and with `--target fx` the fx install, from kru's own files, so a merge from upstream plus a rebuild brings in every new skill and seat on both.
+This repo tracks [kru](https://github.com/ap-justin/kru), the Claude Code plugin, as its `upstream` remote. Nothing is ported by hand: `scripts/build-codex.sh` generates the Codex plugin from kru's own files, so a merge from upstream plus a rebuild brings in every new skill and seat.
 
 ## Install
 
@@ -60,81 +60,8 @@ Other commands:
 ```bash
 bash scripts/build-codex.sh /tmp/kru-codex           # build the plugin tree without installing
 bash scripts/build-codex.sh --check /tmp/kru-codex   # the checks verify runs on a build
-bash scripts/verify.sh                               # every check, the Codex and fx builds included
+bash scripts/verify.sh                               # every check, the Codex build included
 ```
-
-## kru for fx
-
-fx loads no plugins: it reads skills from `~/.fx/skills` (or `$FX_HOME/skills`), agent profiles from `~/.fx/agents` (`$FX_HOME/agents`) and instructions from `~/.fx/AGENTS.md` (`$FX_HOME/AGENTS.md`). `--target fx` builds those from the same kru source files, mapped onto Gemini 4 models for fx v0.0.20's Google AI Ultra provider (`fx login google` + `fx acp --provider google`).
-
-```bash
-git clone https://github.com/salasjustin/kru-codex && cd kru-codex
-bash scripts/build-codex.sh --target fx --install ~
-# or, when FX_HOME is set:
-bash scripts/build-codex.sh --target fx --fx-home "$FX_HOME"
-```
-
-You need bash and Python 3.11 or later. `--install <home>` writes under `<home>/.fx` and `--fx-home <dir>` writes directly into `<dir>` (for when `FX_HOME` is set), leaving other files such as `google-auth.json` untouched:
-
-- `skills/kru-<skill>/`: the skills, named `kru:<skill>` and called as `$kru:<skill>`. Start with `$kru:lead`.
-- `agents/<seat>/`: the 41 seats as agent profiles (`profile.json` and `prompt.md`), which the lead starts with fx's `subagent` tool and `profile` set to the seat's name. Seats map onto Gemini 4 (`gemini-4-hydrogen` for deep engineering and UI builders, `gemini-4-neon` for planning, architecture review, test writing and code review, `gemini-4-carbon` for visual review and lighter repeated work), and the review seats get a tool list with no file-edit tool, though they keep `shell`.
-- `kru/`: the files the skills point at (`references/`, `ROSTER.md`, the other root documents).
-- a kru section in `AGENTS.md`, between two marker lines. The install replaces that section and leaves the rest of your file as it is.
-
-As with the Codex target, an install whose tree is already there at this version writes nothing; `--force` builds anyway.
-
-A folder or profile that is in the way and that the script did not write stops the install before anything is written. A skill or profile kru no longer has is removed, and only if the script wrote it. `--check <dir>` and `--verify` work as they do for Codex, with `--target fx`.
-
-### In a Sky environment, on fx
-
-When Sky sets `FX_HOME` (for example to deliver `google-auth.json`), fx reads skills, profiles and `AGENTS.md` from `$FX_HOME` instead of `$HOME/.fx`. Use `--fx-home "${FX_HOME:-$HOME/.fx}"` in that environment's `env.yaml` `refresh` so the same line works whether `FX_HOME` is set or unset:
-
-```yaml
-refresh: |
-  [ -d "$HOME/.sky/kru-codex/.git" ] || git clone https://github.com/salasjustin/kru-codex "$HOME/.sky/kru-codex"
-  git -C "$HOME/.sky/kru-codex" pull --ff-only
-  bash "$HOME/.sky/kru-codex/scripts/build-codex.sh" --target fx --fx-home "${FX_HOME:-$HOME/.fx}"
-```
-
-For an environment that already exists, save the three script lines as `refresh.sh` (unindented, without the `refresh: |` line) and run `sky env set-refresh <env> @refresh.sh`. Then `sky env set-runtime <env> fx` runs it on fx. fx finds the skills and profiles on its own. An environment that runs both Codex and fx can carry both install lines in one refresh.
-
-### What is missing on fx
-
-- **kru's hooks are not yet wired into fx.** fx v0.0.20 added user hooks (`$FX_HOME/hooks.json` with approval in `$FX_HOME/hooks-trust.json`), which unblocks porting kru's hooks in a follow-up. Until that lands, the lead gate (`lead-first`, `require-lead`), handoff check (`check-handoff`), brainstorm lock (`brainstorm-guard`), dispatch ledger (`log-dispatch`, `log-return`, `nudge-audit`), store sync (`store-sync`) and setup reminder (`setup-nudge`) do not run; the lead-first rule, dispatch rule and brainstorm lock are carried as instructions in the `AGENTS.md` section.
-- **Manual-only skills stay callable by the model.** fx v0.0.20 still has no switch to keep a skill off the model's own initiative. The manual-only skills say in their description that they run only when called by name; that is a request, not a switch.
-- **No read-only mode.** fx's permission modes are `ask`, `auto` and `full-access`. The five review seats keep a tool list without `write_file`, `edit_file` and `subagent`, but they keep `shell`, so they can still change files with a command; their prompt tells them not to.
-- **A seat runs in its parent's permission mode.** No profile sets one: none of fx's modes is read-only, and a repository's own profile may not set one.
-- `$kru:reflect` and `$kru:text-fix` start a nested Claude Code session, so on fx they say they need one and stop.
-- A seat's own tool line does not carry over, and fx has no worklist tool, so the skills' worklist wording becomes "a written worklist".
-- kru's plugin settings (`KRU_*`) have no screen; export the variables.
-- `codex/PORTING.md` → *The fx build* has the source line behind each choice.
-
-## kru for Antigravity
-
-Antigravity (Google's agent CLI, checked against its bundled 1.5.27) has skills, subagents and hooks of its own, but `antigravity plugin install <claude-plugin-dir>` converts packaging only: on kru it reports `agents 0`, because the loader skips every seat (`tools` is a comma string where it wants a YAML list, and `model: claude-opus-5-5` is not one of its tiers `pro`, `flash` and `inherit`). `--target agy` builds the plugin it would accept, from the same files as the Codex and fx builds:
-
-```bash
-bash scripts/build-codex.sh --target agy /tmp/kru-agy          # build the plugin tree
-bash scripts/build-codex.sh --check /tmp/kru-agy               # finds an agy tree by its marker, or add --target agy
-bash scripts/build-codex.sh --target agy --install "$HOME"     # into $HOME/.gemini/config/plugins/kru
-```
-
-You need bash, Python 3.11 or later and `jq`. The tree is `plugin.json`, `hooks.json`, `skills/<skill>/SKILL.md` (one level deep, which is all Antigravity scans), `agents/<seat>.md` (`subagent: true`, `mainAgent: false`, `tools` a YAML list of Antigravity names, `model` a tier: Opus seats `pro`, Sonnet and Haiku seats `flash`, `effort` and `experimental.cacheTtl` carried over), `hooks/` and the files the skills point at. The build prints its skill and seat counts: 127 skills and all 41 seats.
-
-**Where to install.** `--install <home>` writes `<home>/.gemini/config/plugins/kru` and touches nothing else under it. An install whose tree is already there at this version writes nothing; `--force` builds anyway. Make `<home>` a run-scoped `HOME`; the install has no layout for a workspace `.agents` folder. Never use the shared `~/.gemini` of a machine where OpenBot bots run: that config is global to every session on the machine. The bots get skills only, through their own hooks-free sync (`scripts/sync-bot-skills.sh`), and do not take this plugin.
-
-`--check <dir>` holds every seat's `tools` entry to the Antigravity tool list (a misspelled name can hang subagent execution), every `model:` to the three tiers, every skill body to 24,000 bytes and every `hooks.json` command to a file in the tree. When an `agy` (or `antigravity`) binary is on `PATH` it also runs `agy plugin validate <dir> --json` under a temporary `HOME` and fails on any error. With neither binary, it prints that it skipped that step.
-
-**Hooks.** `hooks.json` is a named set, `kru`, and every command runs through `hooks/agy-adapter.sh`, which reshapes Antigravity's camelCase payload into the one kru's scripts read and reshapes what they print: a Stop hook's `block` is Antigravity's `continue`, a `permissionDecision` of `deny` or `ask` is a `decision`, and a script that exits 2 with a message is a `deny` carrying it. A hook that has no opinion prints nothing at all, since Antigravity treats `{}` as a deny. `record-prompt` runs on `PreInvocation`, there being no `UserPromptSubmit`, and the two transcript gates read the shadow transcript `hooks/codex-adapter.sh` writes, which the adapter hands every payload to.
-
-### What is missing on Antigravity
-
-- **The one real gap: no `SubagentStop`.** `hooks/log-return.sh`, the per-seat `Look-back:` trace, has no event on Antigravity. `PostToolUse` on `invoke_subagent` fires at the right moment but receives no tool result. `log-return` is left out of `hooks.json`.
-- **Hook output other than a decision is dropped.** The adapter maps only the decisions described above, so the `SessionStart` reminders (`lead-first`, `setup-nudge`) and the `store-sync` message print nothing. `store-sync` itself still runs.
-- **A seat's own tool list leaves out `Glob`, `Skill` and the `mcp__*` tools,** which have no Antigravity name here. A seat with no tools line keeps every tool. The handoff check reads a seat's `tools:` line to tell a read-only seat, and a YAML list leaves that line bare, so it reads every seat that has a list as read-only; that is right for the eight seats that have one today, none of which writes.
-- Whether Antigravity runs a hook for a subagent's own tool calls, and under which conversation id, is not known here. If it does and the id is the seat's own, the lead gate would judge the seat against an empty shadow transcript.
-- `$kru:reflect` and `$kru:text-fix` start a nested Claude Code session, so on Antigravity they say they need one and stop. Skills about Claude Code's own surfaces (`claude-code-delegation`, `eval-review`, `update`) keep Claude's words.
-- Nothing here has run in a live Antigravity session: the payload and output shapes are the ones checked against the 1.5.27 binary, and the adapter is tested against payloads written to match them.
 
 ## What you get
 
