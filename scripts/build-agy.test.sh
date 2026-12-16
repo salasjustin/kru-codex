@@ -93,14 +93,16 @@ check "a skill body of exactly 24000 bytes builds" '[ "$c" -eq 0 ] && [ -f "$san
 bigskill 24001
 msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/big25" 2>&1); c=$?
 check "a skill body of 24001 bytes fails the build, names the skill and the size, and leaves no tree" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -qF "skills/zz-big/SKILL.md: body is 24001 bytes, over the 24000" && [ ! -e "$sandbox/big25" ]' "exit $c: $msg"
-sed -i 's/^AGY_OVER_CAP = set()/AGY_OVER_CAP = {"zz-big"}/' "$src/scripts/build-codex.sh"
+sed -i 's/^AGY_OVER_CAP = .*/AGY_OVER_CAP = {"zz-big"}/' "$src/scripts/build-codex.sh"
 bash "$src/scripts/build-codex.sh" --target agy "$sandbox/warn" 2>"$sandbox/warn-stderr" >"$sandbox/warn-stdout"; c=$?
-check "a listed over-cap skill builds with its warning on stderr and none on stdout" '[ "$c" -eq 0 ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/warn-stderr")" = 1 ] && grep -q "warning: skills/zz-big/SKILL.md: body is 24001 bytes" "$sandbox/warn-stderr" && ! grep -q "warning" "$sandbox/warn-stdout" && grep -q "^built kru " "$sandbox/warn-stdout"' "exit $c stderr: $(cat "$sandbox/warn-stderr") stdout: $(cat "$sandbox/warn-stdout")"
+check "a listed over-cap skill builds with its warning on stderr and none on stdout" '[ "$c" -eq 0 ] && [ -f "$sandbox/warn/skills/zz-big/SKILL.md" ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/warn-stderr")" = 1 ] && grep -q "warning: skills/zz-big/SKILL.md: body is 24001 bytes" "$sandbox/warn-stderr" && ! grep -q "warning" "$sandbox/warn-stdout" && grep -q "^built kru " "$sandbox/warn-stdout"' "exit $c stderr: $(cat "$sandbox/warn-stderr") stdout: $(cat "$sandbox/warn-stdout")"
+bash "$src/scripts/build-codex.sh" --target agy --check "$sandbox/warn" 2>"$sandbox/warn-chk-stderr" >"$sandbox/warn-chk-stdout"; c=$?
+check "a built tree with a listed over-cap skill passes --check with its warning on stderr and none on stdout" '[ "$c" -eq 0 ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/warn-chk-stderr")" = 1 ] && grep -q "warning: skills/zz-big/SKILL.md: body is 24001 bytes" "$sandbox/warn-chk-stderr" && ! grep -q "warning" "$sandbox/warn-chk-stdout" && grep -q "ok, agy (" "$sandbox/warn-chk-stdout"' "exit $c stderr: $(cat "$sandbox/warn-chk-stderr") stdout: $(cat "$sandbox/warn-chk-stdout")"
 rm -rf "$src/skills/zz-big"
 cp "$build" "$src/scripts/build-codex.sh"
 agy "$sandbox/streams" 2>"$sandbox/stderr" >"$sandbox/stdout"; c=$?
 check "a clean build emits no over-cap warnings on stderr or stdout" '[ "$c" -eq 0 ] && [ "$(grep -c "^build-codex: warning: " "$sandbox/stderr")" = 0 ] && ! grep -q "warning" "$sandbox/stdout" && grep -q "^built kru " "$sandbox/stdout"' "exit $c stderr: $(cat "$sandbox/stderr") stdout: $(cat "$sandbox/stdout")"
-sed -i 's/^AGY_OVER_CAP = set()/AGY_OVER_CAP = {"tdd"}/' "$src/scripts/build-codex.sh"
+sed -i 's/^AGY_OVER_CAP = .*/AGY_OVER_CAP = {"tdd"}/' "$src/scripts/build-codex.sh"
 msg=$(bash "$src/scripts/build-codex.sh" --target agy "$sandbox/stale" 2>&1); c=$?
 check "a listed skill that fits again fails the build, so the list only shrinks" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "remove .tdd. from AGY_OVER_CAP"' "exit $c: $msg"
 cp "$build" "$src/scripts/build-codex.sh"

@@ -639,7 +639,7 @@ def agy_cap_problem(name, size):
         return "stale", f"skills/{name}/SKILL.md: body is {size} bytes and fits; remove {name!r} from AGY_OVER_CAP"
     if size > AGY_BODY_CAP:
         return "known", (f"skills/{name}/SKILL.md: body is {size} bytes, {size - AGY_BODY_CAP} over the "
-                         f"{AGY_BODY_CAP} Antigravity keeps; the rest is cut at load (known, KRU-129)")
+                         f"{AGY_BODY_CAP} Antigravity keeps; the rest is cut at load (listed in AGY_OVER_CAP)")
     return None
 
 def agy_cap(name, size):
