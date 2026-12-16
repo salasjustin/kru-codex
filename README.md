@@ -119,17 +119,16 @@ bash scripts/build-codex.sh --check /tmp/kru-agy               # finds an agy tr
 bash scripts/build-codex.sh --target agy --install "$HOME"     # into $HOME/.gemini/config/plugins/kru
 ```
 
-You need bash, Python 3.11 or later and `jq`. The tree is `plugin.json`, `hooks.json`, `skills/<skill>/SKILL.md` (one level deep, which is all Antigravity scans), `agents/<seat>.md` (`subagent: true`, `mainAgent: false`, `tools` a YAML list of Antigravity names, `model` a tier: Opus seats `pro`, Sonnet and Haiku seats `flash`, `effort` and `experimental.cacheTtl` carried over), `hooks/` and the files the skills point at. The build prints its skill and seat counts: 122 skills and all 41 seats.
+You need bash, Python 3.11 or later and `jq`. The tree is `plugin.json`, `hooks.json`, `skills/<skill>/SKILL.md` (one level deep, which is all Antigravity scans), `agents/<seat>.md` (`subagent: true`, `mainAgent: false`, `tools` a YAML list of Antigravity names, `model` a tier: Opus seats `pro`, Sonnet and Haiku seats `flash`, `effort` and `experimental.cacheTtl` carried over), `hooks/` and the files the skills point at. The build prints its skill and seat counts: 123 skills and all 41 seats.
 
 **Where to install.** `--install <home>` writes `<home>/.gemini/config/plugins/kru` and touches nothing else under it. An install whose tree is already there at this version writes nothing; `--force` builds anyway. Make `<home>` a run-scoped `HOME`; the install has no layout for a workspace `.agents` folder. Never use the shared `~/.gemini` of a machine where OpenBot bots run: that config is global to every session on the machine. The bots get skills only, through their own hooks-free sync (`scripts/sync-bot-skills.sh`), and do not take this plugin.
 
-`--check <dir>` holds every seat's `tools` entry to the Antigravity tool list (a misspelled name can hang subagent execution), every `model:` to the three tiers, every skill body to 24,000 bytes and every `hooks.json` command to a file in the tree. When an `agy` (or `antigravity`) binary is on `PATH` it also runs `agy plugin validate <dir> --json` under a temporary `HOME` and fails on any error; the five known over-cap warnings stay warnings. With neither binary, it prints that it skipped that step.
+`--check <dir>` holds every seat's `tools` entry to the Antigravity tool list (a misspelled name can hang subagent execution), every `model:` to the three tiers, every skill body to 24,000 bytes and every `hooks.json` command to a file in the tree. When an `agy` (or `antigravity`) binary is on `PATH` it also runs `agy plugin validate <dir> --json` under a temporary `HOME` and fails on any error. With neither binary, it prints that it skipped that step.
 
 **Hooks.** `hooks.json` is a named set, `kru`, and every command runs through `hooks/agy-adapter.sh`, which reshapes Antigravity's camelCase payload into the one kru's scripts read and reshapes what they print: a Stop hook's `block` is Antigravity's `continue`, a `permissionDecision` of `deny` or `ask` is a `decision`, and a script that exits 2 with a message is a `deny` carrying it. A hook that has no opinion prints nothing at all, since Antigravity treats `{}` as a deny. `record-prompt` runs on `PreInvocation`, there being no `UserPromptSubmit`, and the two transcript gates read the shadow transcript `hooks/codex-adapter.sh` writes, which the adapter hands every payload to.
 
 ### What is missing on Antigravity
 
-- **Five skills load cut.** Antigravity drops everything past 24,000 bytes of a skill body, with no message: `lead` (43,336 bytes after the build), `sky`, `setup`, `turborepo` and `cloudflare`. The build lists them with a warning and fails on any other skill over the cap, or on a listed one that fits again (`AGY_OVER_CAP`), so that list only shrinks. KRU-129 splits them upstream.
 - **The one real gap: no `SubagentStop`.** `hooks/log-return.sh`, the per-seat `Look-back:` trace, has no event on Antigravity. `PostToolUse` on `invoke_subagent` fires at the right moment but receives no tool result. `log-return` is left out of `hooks.json`.
 - **Hook output other than a decision is dropped.** The adapter maps only the decisions described above, so the `SessionStart` reminders (`lead-first`, `setup-nudge`) and the `store-sync` message print nothing. `store-sync` itself still runs.
 - **A seat's own tool list leaves out `Glob`, `Skill` and the `mcp__*` tools,** which have no Antigravity name here. A seat with no tools line keeps every tool. The handoff check reads a seat's `tools:` line to tell a read-only seat, and a YAML list leaves that line bare, so it reads every seat that has a list as read-only; that is right for the eight seats that have one today, none of which writes.
@@ -139,7 +138,7 @@ You need bash, Python 3.11 or later and `jq`. The tree is `plugin.json`, `hooks.
 
 ## What you get
 
-- **122 skills**, called as `$kru:<name>`. Start with `$kru:lead`, which scopes the work and routes it to the right seat. The 33 skills kru keeps manual-only run only when you call them by name.
+- **123 skills**, called as `$kru:<name>`. Start with `$kru:lead`, which scopes the work and routes it to the right seat. The 33 skills kru keeps manual-only run only when you call them by name.
 - **41 seats** as Codex agent roles, which the lead starts with `spawn_agent`. Seats that only review run in a read-only sandbox.
 - **kru's hooks**: the lead gate, the handoff check, the brainstorm lock, the dispatch log and the store sync, run through one adapter (`hooks/codex-adapter.sh`) so the rules stay the same as in kru.
 
