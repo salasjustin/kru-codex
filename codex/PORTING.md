@@ -76,13 +76,13 @@ All of them live in the tables at the top of `scripts/build-codex.sh`, which `--
 | permission patterns | `Bash(...)`, `Read(...)` | unchanged | They are Claude Code settings syntax, quoted by the skills that explain them. |
 | slash form | `/kru:<skill>` | `$kru:<skill>` | the mention form above |
 | dispatch field | `subagent_type` | `agent_type` | the `spawn_agent` argument (`multi_agents/spawn.rs:229-238`, `multi_agents_v2/spawn.rs:201-211`) |
-| model ids | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | a fixed gateway model for each, per *Models* | No Claude model name may appear in the output. |
+| model ids | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | the session GPT model | No Claude model name may appear in the output. |
 | model names | `Opus`, `Sonnet`, `Haiku`, `Fable`, with or without a version or "Claude " | `a model` | the same |
 | frontmatter | every key but `name`, `description` | dropped | Codex reads those two (`skills/src/parser.rs:6-14`); the rest is Claude Code's. |
 
-Skills about other platforms use some of these words as their own vocabulary (`Agent` and `Workflow` are Cloudflare classes), so the tool-name rules skip `workers-best-practices`, `agents-sdk`, `cloudflare`, `durable-objects`, `wrangler` and `nextjs-on-cloudflare`. The rest of the rules still apply to them.
+Skills about other platforms use some of these words as their own vocabulary (`Agent` and `Workflow` are Cloudflare classes), so the tool-name rules skip `workers-best-practices`, `agents-sdk`, `cloudflare`, `durable-objects` and `nextjs-on-cloudflare`. The rest of the rules still apply to them.
 
-The rules are mechanical. A skill whose subject is Claude Code itself (`update`, `eval-review`, `sky`, `claude-code-delegation`) is rewritten by the same rules and can read oddly where it quotes Claude Code's own tool names or models.
+The rules are mechanical. A skill whose subject is Claude Code itself (`update`, `eval-review`, `sky`, `claude-code-delegation`) is rewritten by the same rules and can read oddly where it quotes Claude Code's own tool names or models. So can `roster`: its advice on pinning a seat's model does not apply in Codex, where roles inherit the session's.
 
 ### Nested passes
 
@@ -98,7 +98,7 @@ Each `agents/<seat>.md` becomes `roles/<seat>.toml`:
 | `description` | the seat's `description`, kept. It is required and may not be blank (`agent_role_config.rs:120-132`, `agent-roles/src/loader.rs:237-249`). |
 | `developer_instructions` | the seat's body, rewritten by the rules above. Required, not blank (`agent_role_config.rs:134-157`). |
 | `sandbox_mode = "read-only"` | the seats whose description says *does not edit*, *no edits* or *Reports only*: the five reviewers and auditors (`accessibility-reviewer`, `architecture-reviewer`, `code-reviewer`, `ux-auditor`, `visual-reviewer`). `sandbox_mode` is a config field (`config/src/config_toml.rs:235`) and a role file carries the whole config surface alongside its three own keys (`agent_role_config.rs:20-28`); the value is spelled `read-only` (`protocol/src/config_types.rs:102-112`). |
-| `model`, `model_reasoning_effort` | the table below (`config_toml.rs:179,414`). |
+| Model and effort | Inherit both from the OpenAI GPT session. |
 
 Not carried: `tools:` (the role file's keys read above include no tool allowlist), `effort` as a Claude key, and `experimental`. The seat's reading limits and "report, do not edit" text stay in its body.
 
@@ -106,32 +106,9 @@ A role's `<plugin-root>` is resolved the same way as in skills: to the install p
 
 ### Models
 
-A Codex session runs on five allowed models, never a Claude one and never any other. The table is `MODEL_TABLE` in `scripts/build-codex.sh`, in one place: four seat kinds, each on one gateway model (`{"*": model}`), and `ALLOWED` is the five ids. A seat's Claude `model:` pin is upstream metadata and picks nothing. Its `effort:` carries over as `model_reasoning_effort` when the model accepts it, and is rounded up when it does not (below); the values are `ReasoningEffort`'s, `protocol/src/openai_models.rs:75-88`, and a seat with no `effort:` gets none. Role fields: `model` is `config/src/config_toml.rs:179`, `model_reasoning_effort` is `:414`.
+Codex roles omit `model`, `model_provider` and `model_reasoning_effort` so the parent selects the GPT model for every seat, unless `default_subagent_model` or `default_subagent_reasoning_effort` under `[agents]` in the Codex config overrides what they inherit; the installer does not check those two. The launcher owns the OpenAI provider and chooses ChatGPT sign-in or an API key. The installer checks the defaults in `config.toml`: it refuses a `model_provider` other than `openai`, a `model` that does not start with `gpt-`, an `openai_base_url` that is not https on `api.openai.com` or a host under it, and the top-level `profile` key. It leaves credential and configuration files alone. A marker records the provider so installs replace legacy role pins even at the same version. See [subagents](https://developers.openai.com/codex/subagents/) and [authentication](https://developers.openai.com/codex/auth/).
 
-Reviewed November 27, 2026 against the public Gateway catalog, https://ai-gateway.vercel.sh/v1/models (519 models; Vercel documents the endpoint and its `reasoning_options` at https://vercel.com/docs/ai-gateway/models-and-providers). Prices are USD per 1M input / output tokens; efforts are the catalog's `reasoning_options.effort.values`.
-
-| seat kind | seats | model | price | efforts accepted |
-|---|---|---|---|---|
-| deep engineering and UI builders | 30: the auth, payments, accounting, data, platform and long-horizon builders, and `react-ui-builder`, `svelte-ui-builder`, `hono-ui-builder`, `web-components-builder`, `extension-builder`, `motion-designer` | `deepseek/deepseek-v4.1-flash` | `$0.30` / `$1.20` | `none low high max` |
-| test writer and code reviewer | 2: `code-reviewer`, `test-writer` | `zai/glm-5.3` | `$1.40` / `$4.40` | `low high max` |
-| planning and architecture review | 2: `planner`, `architecture-reviewer` | `moonshotai/kimi-k3.1-pro` | `$2.00` / `$10.00` | `low high max` |
-| visual review and lighter repeated work | 7: `conversion-copywriter`, `ux-auditor`, `visual-reviewer`, `accessibility-reviewer`, `dispatch-auditor`, `toolchain-engineer`, `vercel-perf-optimizer` | `zai/glm-5.3-flash` | `$0.15` / `$0.50` | `low high max` |
-
-The five allowed models, all open-weights with tool calls and structured output in the catalog: `deepseek/deepseek-v4.1-flash` (1,048,576 tokens of context, images and PDFs in), `zai/glm-5.3-flash` (1,000,000, images and video in, `$0.15` / `$0.50`), `zai/glm-5.3` (1,000,000, text only, `$1.40` / `$4.40`), `moonshotai/kimi-k3.1-pro` (1,000,000, images in) and `moonshotai/kimi-k3` (1,000,000, images, PDFs and video in, `$3.00` / `$15.00`). Why each group sits where it does:
-
-- The DeepSeek group is the deep builders and the UI builders. The UI builders, `motion-designer` among them, work from screenshots and product art, and DeepSeek V4.1 Flash takes images at `$0.30` / `$1.20`; GLM 5.3 is text only and dearer on both sides, so it gains them nothing.
-- `code-reviewer` and `test-writer` sit on GLM 5.3. They check the DeepSeek builders' code, so they stay on another family, and reading code and writing tests needs no image input, so text only is enough.
-- Kimi K3.1 Pro is kept only where its reported long-horizon results matter most and calls are fewest: planning, whose mistakes propagate into every slice, and architecture review, kept on a family apart from the DeepSeek builders.
-- The visual seats and the lighter repeated work sit on GLM 5.3 Flash, the cheapest allowed model, and it takes images, which `visual-reviewer` and the other screen-facing seats read.
-- `moonshotai/kimi-k3` is allowed and takes no seat. It is dearer than K3.1 Pro on both sides and is the older model. It stays in the set so a table row can move to it without a code change.
-
-`--check` fails a role whose `model` is not one of the five, so a MiniMax, Muse Ember, GPT-Sol or snapshot DeepSeek model there fails. A role on `moonshotai/kimi-k3` passes that test and fails the next one, because it is not the table's model for its seat.
-
-Sources: https://api-docs.deepseek.com/updates/ and https://api-docs.deepseek.com/news/news261017/ (DeepSeek), https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart (Kimi). The catalog is the source for the GLM rows, with no vendor page behind them: re-read the `zai/glm-5.3` and `zai/glm-5.3-flash` rows of the catalog when the table is reviewed. The catalog's headline benchmark numbers came from different harnesses, so they inform the choice rather than prove seat quality; a live smoke call proves a model accepts an effort, not how well it works. This table is not a live-compatibility record: the build checks it offline.
-
-`MODEL_EFFORTS` lists each allowed model's supported efforts, one row per model. No allowed model accepts `medium` (GLM and Kimi take `low high max`; DeepSeek adds `none`), so the build resolves each seat's pin against its model's set: the pin is kept when accepted, and otherwise the nearest accepted value above it is used (`medium` to `high`, `minimal` to `low`, `xhigh` to `max`; a `none` pin becomes `low` on every model but DeepSeek, so reasoning comes on). Each adjusted seat prints one line, for example `build-codex: agents/dispatch-auditor.md: effort 'medium' -> 'high' (zai/glm-5.3-flash accepts low, high, max)`. The build fails, naming the set, when the pin is not a `ReasoningEffort` value, or when no accepted value sits at or above it, so it never ships an effort the gateway would reject. The seat files are not edited: the pin is upstream metadata, and the role file's `model_reasoning_effort` carries the resolved value. `--check` holds a built role's model and effort to the same table, and to the value the source seat's pin resolves to.
-
-Every seat is listed once. A seat in no kind, a name with no seat file, a seat listed twice, a kind whose model is not one of the five allowed, and an allowed model with no `MODEL_EFFORTS` row all fail the build, so a new seat has to be placed before verify passes. `--check` also fails when a Claude model name appears anywhere in the build (scripts, seat files and `ROSTER.md` included): `claude-opus`, `claude-sonnet`, `claude-haiku` or `claude-fable`, or a capitalised Opus, Sonnet, Haiku or Fable. In documents, `ROSTER.md`'s model section, from the *Model tiers* heading through the paragraph starting "Fable 5 is the premium tier", is replaced by a table generated from `MODEL_TABLE` and `MODEL_EFFORTS`, one row per seat kind. The build fails, naming both anchors, when either anchor is missing, appears twice or comes out of order, or when a heading sits between them; and `--check` fails a built `ROSTER.md` whose model section is not the one `MODEL_TABLE` gives. Elsewhere in documents, a Claude model id becomes a fixed gateway model (`deepseek/deepseek-v4.1-flash` for Opus, `zai/glm-5.3` for Sonnet, `zai/glm-5.3-flash` for Haiku), and a display name becomes `a model`.
+`--check` fails a role carrying `model`, `model_provider`, `model_reasoning_effort`, `model_providers` or `openai_base_url`, and fails when a Claude model name appears anywhere in the build (scripts, seat files and `ROSTER.md` included): `claude-opus`, `claude-sonnet`, `claude-haiku` or `claude-fable`, or a capitalised Opus, Sonnet, Haiku or Fable. In documents, `ROSTER.md`'s model section, from the *Model tiers* heading through the paragraph starting "Fable 5 is the premium tier", is replaced by OpenAI GPT session inheritance guidance. The build fails, naming both anchors, when either anchor is missing, appears twice or comes out of order, or when a heading sits between them; and `--check` fails a built `ROSTER.md` whose model section does not match. Elsewhere in documents, a Claude model id becomes `the session GPT model`, and a display name becomes `a model`.
 
 ## Hooks
 

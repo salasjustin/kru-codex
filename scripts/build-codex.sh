@@ -1,9 +1,10 @@
 #!/bin/bash
 # builds the Codex plugin from this tree, generated each time and never committed.
+#   Codex roles inherit the OpenAI GPT session.
 #   build-codex.sh <out-dir>              the plugin tree: manifest, skills, role files, hooks
 #   build-codex.sh --install <codex-home> the same tree into <codex-home>/plugins/cache/kru/kru/local,
 #                                         and the role files into <codex-home>/agents. an install whose
-#                                         tree is already there at this version writes nothing and exits
+#                                         tree matches this version and current roles writes nothing and exits
 #                                         0; --force builds anyway, which a source change under the same
 #                                         version needs
 #   build-codex.sh --check <dir>          scan a built tree: manifest, skill names, role TOML,
@@ -25,6 +26,7 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || {
 KRU_REPO=$repo exec python3 - "$@" <<'PY'
 import json, os, re, shutil, sys, tempfile, tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REPO = Path(os.environ["KRU_REPO"])
 MARKER = ".kru-codex-build"          # a tree this script made; the only kind it replaces
@@ -75,11 +77,10 @@ NESTED_PASS = {"reflect", "text-fix"}
 NESTED_BODY = ("\n**This pass needs a Claude Code session.** It starts a nested `claude -p` session, and a "
                "Codex session has no Claude login, so it cannot run here. Say that in one line and stop. "
                "Do not attempt the nested call.\n")
-# a Claude model name never reaches the output: ROSTER.md's model section is regenerated from
-# MODEL_TABLE (roster_models); elsewhere an id becomes the gateway model DOC_TIER_MODEL fixes for its
-# family, and a model's display name (Opus, Sonnet, Haiku, Fable, with or without a version) becomes
-# "a model"
-CLAUDE_MODEL_ID = re.compile(r"claude-(opus|sonnet|haiku)-[0-9][0-9.-]*")
+# a Claude model name never reaches the output: ROSTER.md's model section is replaced
+# (roster_models); elsewhere an id becomes "the session GPT model", and a model's display name
+# (Opus, Sonnet, Haiku, Fable, with or without a version) becomes "a model"
+CLAUDE_MODEL_ID = re.compile(r"claude-(opus|sonnet|haiku|fable)-[0-9][0-9.-]*")
 CLAUDE_MODEL_NAME = re.compile(r"\b(?:Claude )?(?:Opus|Sonnet|Haiku|Fable)(?: [0-9]+(?:\.[0-9]+)*)?\b")
 CLAUDE_MODEL_LEFT = re.compile(r"claude-(?:opus|sonnet|haiku|fable)|\b(?:Opus|Sonnet|Haiku|Fable)\b")
 ROOT_NOTE = ("`<plugin-root>` below is the kru plugin directory: the one that holds `skills/`, "
@@ -88,102 +89,6 @@ FORCE = False                         # --force: install builds even when the in
 
 # a seat whose description says it reports and does not edit gets a read-only sandbox
 READ_ONLY_SEAT = re.compile(r"\b(does not edit|no edits)\b|Reports only")
-
-# the model per seat. A Codex session runs on the five ALLOWED gateway models only, never a Claude
-# one and never any other, and every seat takes the one model of its kind ("*" is the only key: a
-# seat's Claude `model:` pin is upstream metadata and picks nothing). Its `effort:` carries over as
-# `model_reasoning_effort` when the model accepts it; otherwise resolve_effort rounds it up.
-# Every seat is listed once: a seat in no kind, in two, or a name with no seat file fails the build
-# until the table is fixed.
-DEEP = "deepseek/deepseek-v4.1-flash"
-GLM = "zai/glm-5.3"
-GLM_FLASH = "zai/glm-5.3-flash"
-KIMI = "moonshotai/kimi-k3.1-pro"
-# allowed and on no seat: the older model, and dearer than KIMI on both sides. it stays in the
-# allowed set so a table row can move to it without a code change
-KIMI_K3 = "moonshotai/kimi-k3"
-ALLOWED = {DEEP, GLM, GLM_FLASH, KIMI, KIMI_K3}
-MODEL_TABLE = [
-    # kind       seats                                                                        model
-    ("Deep engineering and UI builders", [
-        "better-auth-specialist", "chariot-specialist", "cloudflare-builder", "express-builder",
-        "fly-platform-engineer", "go-fullstack-builder", "hono-builder", "nextjs-builder", "node-developer",
-        "nowpayments-specialist", "paypal-specialist", "postgres-architect", "python-developer",
-        "quickbooks-specialist", "react-router-builder", "sanity-builder", "sqlite-architect",
-        "stripe-specialist", "sveltekit-builder", "tanstack-start-builder", "turso-specialist",
-        "vercel-platform-engineer", "zapier-specialist", "zig-developer",
-        "react-ui-builder", "svelte-ui-builder", "hono-ui-builder", "web-components-builder",
-        "extension-builder", "motion-designer"],
-     {"*": DEEP}),
-    ("Test writer and code reviewer", ["code-reviewer", "test-writer"],
-     {"*": GLM}),
-    ("Planning and architecture review", ["planner", "architecture-reviewer"],
-     {"*": KIMI}),
-    ("Visual review and lighter repeated work", ["conversion-copywriter", "ux-auditor", "visual-reviewer",
-                                                 "accessibility-reviewer", "dispatch-auditor",
-                                                 "toolchain-engineer", "vercel-perf-optimizer"],
-     {"*": GLM_FLASH}),
-]
-# seat_model and --check hold a seat's model to this set; an allowed model need not be in the table,
-# but every allowed model needs a MODEL_EFFORTS row
-MODELS_ALL = ALLOWED
-# the reasoning efforts each allowed model accepts, from its `reasoning_options` in the public model
-# list (https://ai-gateway.vercel.sh/v1/models, reviewed 2026-11-27). the gateway rejects
-# a request with an effort outside this set, so the build rounds a pin up into it or fails.
-MODEL_EFFORTS = {
-    DEEP: {"none", "low", "high", "max"},
-    GLM: {"low", "high", "max"},
-    GLM_FLASH: {"low", "high", "max"},
-    KIMI: {"low", "high", "max"},
-    KIMI_K3: {"low", "high", "max"},
-}
-EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-
-def accepted_list(model):
-    return ", ".join(sorted(MODEL_EFFORTS[model], key=EFFORT_ORDER.index))
-
-def effort_problem(seat, model, effort):
-    """a line when the effort is not one its model accepts, else None."""
-    if effort and model in MODEL_EFFORTS and effort not in MODEL_EFFORTS[model]:
-        return f"agents/{seat}.md: effort {effort!r} is not one {model} accepts ({accepted_list(model)})"
-    return None
-
-def resolve_effort(seat, model, pin):
-    """(effort to ship, build line or None): the pin when the model accepts it, else the nearest
-    accepted value above it, with the line that says so. Fails the build when the pin is no
-    ReasoningEffort value or nothing the model accepts sits at or above it."""
-    if not pin:
-        return None, None
-    if pin not in EFFORT_ORDER:
-        die(f"agents/{seat}.md: effort {pin!r} is not a ReasoningEffort value; {model} accepts {accepted_list(model)}")
-    if pin in MODEL_EFFORTS[model]:
-        return pin, None
-    above = [e for e in EFFORT_ORDER[EFFORT_ORDER.index(pin):] if e in MODEL_EFFORTS[model]]
-    if not above:
-        die(f"{effort_problem(seat, model, pin)}, and none at or above it")
-    return above[0], f"agents/{seat}.md: effort {pin!r} -> {above[0]!r} ({model} accepts {accepted_list(model)})"
-
-def table_problems():
-    """what is wrong with the table against the seat files, one line each."""
-    seats = {f.stem for f in (REPO / "agents").glob("*.md")}
-    listed = [s for _, names, _ in MODEL_TABLE for s in names]
-    bad = [f"agents/{s}.md is in no seat kind of MODEL_TABLE" for s in sorted(seats - set(listed))]
-    bad += [f"{s} is listed in MODEL_TABLE but has no seat file" for s in sorted(set(listed) - seats)]
-    bad += [f"{s} is listed in MODEL_TABLE more than once" for s in sorted({s for s in listed if listed.count(s) > 1})]
-    return bad
-
-def seat_model(seat, fm):
-    """(model, reasoning effort or None, build line or None) for a seat, from its kind and its effort pin."""
-    for kind, names, by_tier in MODEL_TABLE:
-        if seat in names:
-            model = by_tier.get("*")
-            if not model:
-                die(f"agents/{seat}.md: kind {kind!r} of MODEL_TABLE has no model for any tier")
-            if model not in MODELS_ALL:
-                die(f"agents/{seat}.md: kind {kind!r} of MODEL_TABLE is on {model}, which is not an allowed model")
-            effort, line = resolve_effort(seat, model, fm.get("effort") or None)
-            return model, effort, line
-    die(f"agents/{seat}.md is in no seat kind of MODEL_TABLE")
 
 # the Codex build's hooks, as (event, matcher, hook, script args, timeout in s). each runs through
 # hooks/codex-adapter.sh, which reshapes the payload and calls the same script the Claude Code hook
@@ -218,9 +123,6 @@ ADAPTER_HOOKS = ("record-prompt", "record-read")
 def die(msg):
     print(f"build-codex: {msg}", file=sys.stderr)
     sys.exit(1)
-
-if MODELS_ALL != set(MODEL_EFFORTS):
-    die(f"MODEL_EFFORTS lists {sorted(MODEL_EFFORTS)} but ALLOWED has {sorted(MODELS_ALL)}")
 
 def split_fm(text, where):
     if not text.startswith("---\n"):
@@ -269,36 +171,21 @@ def one_line(s):
 def rewrite_root(text, root):
     return text.replace("${CLAUDE_PLUGIN_ROOT}", root).replace("$CLAUDE_PLUGIN_ROOT", root)
 
-# a Claude model id in a document becomes the gateway model fixed here for its family, whatever
-# model the seats pinned to that id run on
-OPUS, SONNET, HAIKU = "opus", "sonnet", "haiku"
-DOC_TIER_MODEL = {OPUS: DEEP, SONNET: GLM, HAIKU: GLM_FLASH}
-
 # ROSTER.md's model section pins seats to Claude ids by Claude tier, which is not how this build picks
 # a seat's model. the build swaps it, from its heading through the closing "Fable 5 is the premium
-# tier" paragraph, for a table drawn from MODEL_TABLE. both anchors must be found, once each, in order
-# and with no heading between them, or the build stops: an upstream edit that moves them would
-# otherwise ship the Claude table
+# tier" paragraph, for OpenAI GPT session inheritance guidance (roster_model_section). both anchors
+# must be found, once each, in order and with no heading between them, or the build stops: an
+# upstream edit that moves them would otherwise ship the Claude table
 ROSTER_MODEL_START = "## Model tiers\n"
 ROSTER_MODEL_END = "Fable 5 is the premium tier"
 
 def roster_model_section():
-    rows = ["| seat kind | seats | model | efforts accepted |", "|---|---|---|---|"]
-    for kind, names, by_tier in MODEL_TABLE:
-        model = by_tier["*"]
-        seats = ", ".join(f"`{s}`" for s in names)
-        efforts = " ".join(f"`{e}`" for e in sorted(MODEL_EFFORTS[model], key=lambda e: (EFFORT_ORDER.index(e) if e in EFFORT_ORDER else len(EFFORT_ORDER), e)))
-        rows.append(f"| {kind} | {seats} | `{model}` | {efforts} |")
-    return (ROSTER_MODEL_START + "\n"
-            "In this build every seat runs on the one gateway model of its seat kind, never a Claude model. "
-            "A seat's `effort:` carries over as `model_reasoning_effort`, and the build rounds one its model "
-            "does not accept up to the nearest value it does. The lead runs on the session's model.\n\n"
-            + "\n".join(rows) + "\n\n"
-            "`MODEL_TABLE` in `scripts/build-codex.sh` of kru-codex, the repository that builds this plugin "
-            "from kru, is the source of this table; kru-codex's README has the prices in its *Models* section.\n")
+    return (ROSTER_MODEL_START + "\nEvery seat inherits the OpenAI GPT model and reasoning effort "
+            "of the Codex session. Use ChatGPT sign-in or an OpenAI API key. Dispatch by role "
+            "without a model override.\n")
 
 def roster_models(text):
-    """ROSTER.md with its Claude model-pin section replaced by the MODEL_TABLE one."""
+    """ROSTER.md with its Claude model-pin section replaced by OpenAI GPT inheritance text."""
     starts = [m.start() for m in re.finditer(r"(?m)^" + re.escape(ROSTER_MODEL_START), text)]
     ends = [m.start() for m in re.finditer(r"(?m)^" + re.escape(ROSTER_MODEL_END), text)]
     if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
@@ -319,7 +206,7 @@ def roster_models(text):
 DOC_TRANSFORMS = {"ROSTER.md": roster_models}
 
 def rewrite_models(text):
-    text = CLAUDE_MODEL_ID.sub(lambda m: DOC_TIER_MODEL[m.group(1)], text)
+    text = CLAUDE_MODEL_ID.sub("the session GPT model", text)
     text = CLAUDE_MODEL_NAME.sub("a model", text)
     return re.sub(r"\b([Aa])n? a model\b", r"\1 model", text)
 
@@ -434,12 +321,7 @@ def build_roles(out, root):
         lines = [ROLE_MARK, f"name = {toml_str(name)}", f"description = {toml_str(desc)}"]
         if READ_ONLY_SEAT.search(desc):
             lines.append('sandbox_mode = "read-only"')
-        model, effort, adjusted = seat_model(name, fm)
-        if adjusted:
-            print(f"build-codex: {adjusted}", file=sys.stderr)
-        lines.append(f"model = {toml_str(model)}")
-        if effort:
-            lines.append(f"model_reasoning_effort = {toml_str(effort)}")
+        # the launcher owns OpenAI sign-in and the selected GPT model for the entire run
         lines.append(f"developer_instructions = {toml_block(body)}")
         write(out / "roles" / f"{name}.toml", "\n".join(lines) + "\n")
         # the Claude Code seat file stays where the hook scripts look for it: they read it for the
@@ -481,16 +363,16 @@ def marker_fields(marker):
             out[k] = v
     return out
 
-def up_to_date(tree):
-    """true when tree is a build of this repo's current VERSION, so an install can skip the build.
-    the version is the whole test: a source change that keeps the version needs --force."""
+def up_to_date(tree, root):
+    """true when tree is a current OpenAI Codex build for this root and VERSION; rebuilds
+    pre-migration trees even at the same version."""
     if FORCE:
         return False
     marker = Path(tree) / MARKER
     if not marker.is_file():
         return False
     fields = marker_fields(marker)
-    if fields.get("target") not in (None, "codex"):
+    if fields.get("target") not in (None, "codex") or fields.get("provider") != "openai" or fields.get("root") != root:
         return False
     return fields.get("version") == (REPO / "VERSION").read_text(encoding="utf-8").strip()
 
@@ -505,9 +387,6 @@ def claim(out):
 
 def build(out, root):
     out = Path(out)
-    problems = table_problems()
-    if problems:
-        die("\n".join(problems))
     claim(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}.", suffix=".kru-tmp", dir=out.parent))
@@ -551,14 +430,69 @@ def build_tree(out, root):
         copy_file(REPO / s, out / s, root, s)
     for name in LEGAL:
         shutil.copyfile(REPO / name, out / name)
-    write(out / MARKER, f"root={root}\nversion={version}\n")
+    write(out / MARKER, f"root={root}\nversion={version}\nprovider=openai\n")
     return roles
 
 def wrote_role(path):
-    return path.is_file() and path.read_text(encoding="utf-8").startswith(ROLE_MARK + "\n")
+    try:
+        return path.is_file() and path.read_text(encoding="utf-8").startswith(ROLE_MARK + "\n")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+# api.openai.com and the regional hosts under it (us.api.openai.com)
+OPENAI_HOST = re.compile(r"(?:[a-z0-9-]+\.)*api\.openai\.com")
+
+def endpoint_problem(url):
+    """Why an openai_base_url is not an OpenAI endpoint, or None. A URL can carry credentials, so the
+    answer holds its host and nothing else of it."""
+    if not isinstance(url, str):
+        return "is not a string"
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        return "is not a URL with a host"
+    # URL parsers disagree on where a backslash ends the host, so the host read here may not be the one called
+    if "\\" in url or not parts.hostname:
+        return "is not a URL with a host"
+    host = json.dumps(parts.hostname)
+    if not OPENAI_HOST.fullmatch(parts.hostname):
+        return f"points at the host {host}"
+    return None if parts.scheme == "https" else f"does not use https for the host {host}"
+
+def check_codex_defaults(home):
+    """Catch an old gateway home before installation. Run-time flags belong to the launcher."""
+    path = home / "config.toml"
+    if not path.is_file():
+        return
+    try:
+        config = tomllib.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        die(f"cannot parse {path}. Fix its TOML, then install again.")
+    def shown(value):
+        return json.dumps(value) if isinstance(value, str) else "not a string"
+    if "profile" in config:
+        # Codex itself refuses to start on this key and names the same replacement
+        profile = config["profile"]
+        name = profile if isinstance(profile, str) and re.fullmatch(r"[A-Za-z0-9_-]+", profile) else "<name>"
+        die(f"{path}: the top-level `profile` key is no longer supported by Codex. Remove `profile` from "
+            f"config.toml and start Codex with `--profile {name}` instead, which reads {home / (name + '.config.toml')}.")
+    problem = endpoint_problem(config["openai_base_url"]) if "openai_base_url" in config else None
+    if problem:
+        die(f"{path}: `openai_base_url` {problem}. Codex requires an OpenAI GPT session: remove the key, or set "
+            "it to an https URL on api.openai.com or a regional host under it.")
+    provider = config.get("model_provider", "openai")
+    if provider != "openai":
+        die(f"{path}: `model_provider` is {shown(provider)}. Codex requires an OpenAI GPT session: remove the key "
+            "or set it to \"openai\".")
+    model = config.get("model")
+    if model is not None and (not isinstance(model, str) or not re.fullmatch(r"gpt-[a-zA-Z0-9._-]+", model)):
+        die(f"{path}: `model` is {shown(model)}. Codex requires an OpenAI GPT session: remove the key or set it "
+            "to a model whose name starts with gpt-.")
 
 def install(home):
     home = Path(home).resolve()
+    check_codex_defaults(home)
     plugin = home / "plugins" / "cache" / PLUGIN_ID[1] / PLUGIN_ID[0] / "local"
     agents = home / "agents"
     # every refusal before the first write: a role file in the way stops the install with the plugin
@@ -568,14 +502,16 @@ def install(home):
     if taken:
         die("these exist and are not role files this script wrote; move them aside:\n"
             + "\n".join(f"  {t}" for t in taken))
-    # nothing to do when this home already holds a build of this version with every role file in it
-    # and no stale one left over: a refresh script runs this install before each run of an agent, and
-    # the build rewrites the whole tree every time. anything missing, stale or not ours sends it down
-    # the full path, which replaces a half-written install, removes the stale role files and refuses
-    # a foreign one as it always did.
+    # nothing to do when this home already holds a build of this version and provider, every role file
+    # matches it byte for byte and no stale one is left over. anything else takes the full path, which
+    # replaces a half-written install and removes the stale role files.
     stale = [p for p in sorted(agents.glob("*.toml")) if p not in want and wrote_role(p)] \
         if agents.is_dir() else []
-    if not stale and up_to_date(plugin) and all(wrote_role(t) for t in want):
+    # an interrupted migration can leave old pins in an otherwise current home
+    def matches_role(t):
+        role = plugin / "roles" / t.name
+        return t.is_file() and role.is_file() and t.read_bytes() == role.read_bytes()
+    if not stale and up_to_date(plugin, str(plugin)) and all(matches_role(t) for t in want):
         print(f"kru {(REPO / 'VERSION').read_text().strip()} is already installed in {home}")
         print(f"  plugin  {plugin}")
         print(f"  roles   {len(want)} files in {agents}")
@@ -613,6 +549,8 @@ def check(out):
     fields = marker_fields(marker)
     if fields.get("target") not in (None, "codex"):
         die(f"{out} is not a Codex tree this script built")
+    if fields.get("provider") != "openai":
+        fail("expected an OpenAI Codex tree")
     root = fields.get("root", "")
     if not root:
         fail("marker has no root")
@@ -645,8 +583,6 @@ def check(out):
         if manual != policy.is_file():
             fail(f"skill {name}: implicit-use policy file does not match the source")
     # roles
-    for line in table_problems():
-        fail(line)
     roles = sorted((out / "roles").glob("*.toml"))
     if len(roles) != len(list((REPO / "agents").glob("*.md"))):
         fail("role count differs from the seat count")
@@ -658,19 +594,16 @@ def check(out):
         if t.get("name") != f.stem or not t.get("description", "").strip() or not t.get("developer_instructions", "").strip():
             fail(f"{f.name}: needs name = file name, a description and developer_instructions")
         src = REPO / "agents" / f"{f.stem}.md"
-        if src.is_file():
-            fm = parse_fm(split_fm(src.read_text(encoding="utf-8"), f.stem)[0])
-            want = seat_model(f.stem, fm)[:2]
-            problem = effort_problem(f.stem, t.get("model"), t.get("model_reasoning_effort"))
-            if problem:
-                fail(f"{f.name}: {problem}")
-            elif (t.get("model"), t.get("model_reasoning_effort")) != want:
-                fail(f"{f.name}: model {t.get('model')!r} / effort {t.get('model_reasoning_effort')!r} is not the table's {want}")
-        if t.get("model") not in MODELS_ALL:
-            fail(f"{f.name}: model {t.get('model')!r} is not one of the five allowed models")
+        if not src.is_file():
+            fail(f"{f.name}: no matching seat")
+        for key in ("model", "model_provider", "model_reasoning_effort", "model_providers", "openai_base_url"):
+            if key in t:
+                fail(f"{f.name}: Codex roles must inherit {key}")
     roster = out / "ROSTER.md"
-    if roster.is_file() and roster_model_section() not in roster.read_text(encoding="utf-8"):
-        fail("ROSTER.md: model section is not the one MODEL_TABLE gives")
+    if not roster.is_file():
+        fail("ROSTER.md: missing")
+    elif roster_model_section() not in roster.read_text(encoding="utf-8"):
+        fail("ROSTER.md: expected OpenAI GPT session guidance")
     # hooks: parses, and every command names an adapter hook or a script that is in the tree
     try:
         hj = json.loads((out / "hooks/hooks.json").read_text())
@@ -731,7 +664,7 @@ USAGE = """\
 usage: build-codex.sh <out-dir>              build the plugin tree into <out-dir>
        build-codex.sh --install <codex-home> build into <codex-home>/plugins/cache/kru/kru/local and
                                              write the role files into <codex-home>/agents; writes
-                                             nothing when that tree is already there at this version
+                                             nothing when that tree matches this version and current roles
        build-codex.sh --install ... --force  build even then (for a source change that keeps the version)
        build-codex.sh --check <dir>          scan a built tree
        build-codex.sh --verify               build into a temp dir, check it, remove it

@@ -10,12 +10,13 @@ sandbox=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$sandbox"' EXIT
 pass=0 fail=0
 report() {
-  if $2; then pass=$((pass + 1)); else
+  if [ "$2" = true ]; then pass=$((pass + 1)); else
     fail=$((fail + 1))
     printf 'FAIL: %s\n  %s\n' "$1" "$3"
   fi
 }
-check() { report "$1" "$( eval "$2" && echo true || echo false)" "${3:-}"; }
+# run the body in a subshell so `exit 1` inside a check loop cannot abort $(...) before `echo false`
+check() { report "$1" "$( (eval "$2") && echo true || echo false)" "${3:-}"; }
 
 out="$sandbox/out"
 bash "$build" "$out" >/dev/null 2>&1
@@ -32,53 +33,7 @@ manual=$(grep -rl --include=SKILL.md '^disable-model-invocation: true' "$root/sk
 check "exactly the manual-only skills carry the implicit-use policy" '[ "$(ls "$out"/skills/*/agents/openai.yaml | wc -l | tr -d " ")" = "$manual" ] && grep -q "allow_implicit_invocation: false" "$out/skills/reflect/agents/openai.yaml"'
 check "every seat is a role" '[ "$(ls "$out/roles" | wc -l | tr -d " ")" = "$(ls "$root/agents" | wc -l | tr -d " ")" ]'
 check "a reviewer is read-only and a builder is not" 'grep -q "^sandbox_mode = \"read-only\"" "$out/roles/code-reviewer.toml" && ! grep -q "^sandbox_mode" "$out/roles/react-ui-builder.toml"'
-model_is() { grep -q "^model = \"$2\"" "$out/roles/$1.toml"; }
-effort_is() { if [ -z "$2" ]; then ! grep -q "^model_reasoning_effort" "$out/roles/$1.toml"; else grep -q "^model_reasoning_effort = \"$2\"" "$out/roles/$1.toml"; fi; }
-# the four seat kinds of MODEL_TABLE, seat by seat
-deep_seats="better-auth-specialist chariot-specialist cloudflare-builder express-builder fly-platform-engineer go-fullstack-builder hono-builder nextjs-builder node-developer nowpayments-specialist paypal-specialist postgres-architect python-developer quickbooks-specialist react-router-builder sanity-builder sqlite-architect stripe-specialist sveltekit-builder tanstack-start-builder turso-specialist vercel-platform-engineer zapier-specialist zig-developer react-ui-builder svelte-ui-builder hono-ui-builder web-components-builder extension-builder motion-designer"
-glm_seats="code-reviewer test-writer"
-kimi_seats="planner architecture-reviewer"
-light_seats="conversion-copywriter ux-auditor visual-reviewer accessibility-reviewer dispatch-auditor toolchain-engineer vercel-perf-optimizer"
-check "the four lists are 30, 2, 2 and 7 seats" '[ "$(printf "%s" "$deep_seats" | wc -w)" -eq 30 ] && [ "$(printf "%s" "$glm_seats" | wc -w)" -eq 2 ] && [ "$(printf "%s" "$kimi_seats" | wc -w)" -eq 2 ] && [ "$(printf "%s" "$light_seats" | wc -w)" -eq 7 ]'
-group_is() { # <model> <seats...>: every named seat has that one model, and no other role does
-  local m=$1; shift
-  for s in "$@"; do grep -q "^model = \"$m\"" "$out/roles/$s.toml" || { echo "$s is not on $m"; return 1; }; done
-  # the set of roles on the model is exactly this list
-  local got want; got=$(grep -l "^model = \"$m\"" "$out"/roles/*.toml | xargs -n1 basename | sed 's/\.toml$//' | sort | tr '\n' ' ')
-  want=$(printf '%s\n' "$@" | sort | tr '\n' ' ')
-  [ "$got" = "$want" ] || { echo "roles on $m: $got"; return 1; }
-}
-check "deep engineering and the UI builders take DeepSeek V4.1 Flash, and only those seats do" 'group_is deepseek/deepseek-v4.1-flash $deep_seats'
-check "the code reviewer and test writer take GLM 5.3, and only those seats do" 'group_is zai/glm-5.3 $glm_seats'
-check "planner and architecture reviewer take Kimi K3.1 Pro, and only those seats do" 'group_is moonshotai/kimi-k3.1-pro $kimi_seats'
-check "visual review and lighter work take GLM 5.3 Flash, and only those seats do" 'group_is zai/glm-5.3-flash $light_seats'
-# the catalog row (modalities.input, read 2026-11-27) of the one allowed model that takes text only
-text_only_models="zai/glm-5.3"
-check "the six UI builders, motion-designer among them, and the seven visual seats sit on a model whose catalog row takes image input" 'for s in react-ui-builder svelte-ui-builder hono-ui-builder web-components-builder extension-builder motion-designer $light_seats; do m=$(grep "^model = " "$out/roles/$s.toml" | sed "s/.*= \"//;s/\"//"); case " $text_only_models " in *" $m "*) echo "$s is on text-only $m"; exit 1;; esac; done'
-alloc="$(printf '%s %s %s %s' "$deep_seats" "$glm_seats" "$kimi_seats" "$light_seats" | tr " " "\n")"
-bad_count=$(printf '%s\n' "$alloc" | sort | uniq -d | wc -l | tr -d ' ')
-check "all 41 current seats are in the four lists exactly once" '[ "$(printf "%s\n" "$alloc" | grep -c .)" -eq 41 ] && [ "$bad_count" = 0 ] && [ "$(ls "$root/agents"/*.md | xargs -n1 basename | sed "s/\.md$//" | sort | tr "\n" " ")" = "$(printf "%s\n" "$alloc" | sort | tr "\n" " ")" ]'
-# the five allowed models: four carry seats, and moonshotai/kimi-k3 is allowed and carries none
-allowed_models="deepseek/deepseek-v4.1-flash zai/glm-5.3-flash zai/glm-5.3 moonshotai/kimi-k3.1-pro moonshotai/kimi-k3"
-roles_models=$(grep -h "^model = " "$out"/roles/*.toml | sed 's/.*= "//;s/"$//' | sort -u | tr '\n' ' ')
-check "the four assigned models each appear on a role" '[ "$roles_models" = "deepseek/deepseek-v4.1-flash moonshotai/kimi-k3.1-pro zai/glm-5.3 zai/glm-5.3-flash " ]' "[$roles_models]"
-check "moonshotai/kimi-k3 appears on no role" '! grep -q "^model = \"moonshotai/kimi-k3\"" "$out"/roles/*.toml'
-check "no role is on anything outside the five allowed models" 'for m in $roles_models; do case " $allowed_models " in *" $m "*) ;; *) echo "outside: $m"; exit 1;; esac; done'
-# the replaced MiniMax, Muse Ember, GPT-Sol and 1017 DeepSeek ids, a bare Kimi K3 pin, and Anthropic ones.
-# The K3 rule matches 'moonshotai/kimi-k3' followed by the closing quote or end of line, never
-# 'kimi-k3.1-pro'. Each is planted below, so the pattern is known to find it
-# (the ids are spelled with a bracket or a quote break so a repo-wide search for them finds only code that is live)
-old_re='minima[x]/|muse-embe[r]|gpt-6\.2-so[l]|deepseek-v4\.1-flash-101[7]|moonshotai/kimi-k3"|moonshotai/kimi-k3$|anthropic/|claude-(opus|sonnet|haiku|fable)'
-grep -rh "^model = " "$out"/roles | grep -Eq "$old_re"; scan=$?
-check "no old or Anthropic model id remains in generated roles" '[ "$scan" -eq 1 ]' "grep exit $scan"
-for planted in 'mini''max/mini''max-m3.1-flash' 'meta/muse-''ember' 'openai/gpt-6.2-''sol' 'deepseek/deepseek-v4.1-flash-10''17' 'moonshotai/kimi-k3'; do
-  check "the old-id scan finds a planted $planted pin" '[ "$(printf "model = \"%s\"\n" "$planted" | grep -Ec "$old_re")" -eq 1 ]'
-done
-check "the old-id scan does not find Kimi K3.1 Pro or the five allowed models" '[ "$(for m in $allowed_models; do [ "$m" = moonshotai/kimi-k3 ] || printf "model = \"%s\"\n" "$m"; done | grep -Ec "$old_re")" -eq 0 ]'
-check "a pin the model takes carries over, one it does not rounds up, and none is invented" 'effort_is planner high && effort_is architecture-reviewer high && effort_is code-reviewer high && effort_is ux-auditor high && effort_is dispatch-auditor high && effort_is toolchain-engineer high && effort_is vercel-perf-optimizer high && effort_is react-ui-builder "" && effort_is test-writer ""'
-check "every effort in a role is one its model accepts" 'for f in "$out"/roles/*.toml; do e=$(grep "^model_reasoning_effort" "$f" | sed "s/.*= \"//;s/\"//"); [ -n "$e" ] || continue; m=$(grep "^model = " "$f" | sed "s/.*= \"//;s/\"//"); case "$m:$e" in deepseek/deepseek-v4.1-flash:none|deepseek/deepseek-v4.1-flash:low|deepseek/deepseek-v4.1-flash:high|deepseek/deepseek-v4.1-flash:max|zai/glm-5.3:low|zai/glm-5.3:high|zai/glm-5.3:max|zai/glm-5.3-flash:low|zai/glm-5.3-flash:high|zai/glm-5.3-flash:max|moonshotai/kimi-k3.1-pro:low|moonshotai/kimi-k3.1-pro:high|moonshotai/kimi-k3.1-pro:max|moonshotai/kimi-k3:low|moonshotai/kimi-k3:high|moonshotai/kimi-k3:max) ;; *) echo "$f: $m/$e"; exit 1;; esac; done'
-build_lines=$(bash "$build" "$sandbox/lines" 2>&1 | grep "effort '"; rm -rf "$sandbox/lines")
-check "the build prints the line for each of the three medium pins, and every line it prints is an adjustment" '! printf "%s\n" "$build_lines" | grep -v "^build-codex: agents/[a-z-]*\.md: effort .* -> .* (.* accepts .*)$" | grep -q . && for s in dispatch-auditor toolchain-engineer vercel-perf-optimizer; do printf "%s\n" "$build_lines" | grep -qxF "build-codex: agents/$s.md: effort '\''medium'\'' -> '\''high'\'' (zai/glm-5.3-flash accepts low, high, max)" || exit 1; done' "$build_lines"
+check "the Codex roster uses the session GPT model" 'grep -q "Every seat inherits the OpenAI GPT model" "$out/ROSTER.md"'
 # grep exits 1 for "no match" and 2 for an error: `! grep` would pass on both, so the clean read is
 # exit 1 exactly, paired with planted names the same pattern must find
 model_re='claude-(opus|sonnet|haiku|fable)|\b(Opus|Sonnet|Haiku|Fable)\b'
@@ -86,25 +41,18 @@ grep -rEq "$model_re" "$out"; scan=$?
 check "no Claude model name is anywhere in the build" '[ "$scan" -eq 1 ]' "grep exit $scan"
 mkdir -p "$sandbox/planted"; printf 'pin claude-opus-5-5\n' > "$sandbox/planted/id"; printf 'ask Sonnet\n' > "$sandbox/planted/word"
 check "the Claude model scan finds a planted model id and a planted model word" 'grep -rEl "$model_re" "$sandbox/planted" | wc -l | grep -q "^ *2$"'
-# the built ROSTER.md's model section comes from MODEL_TABLE: one row per kind, and every seat is in
-# exactly one row, the one on its table model
-roster_models=$(awk '/^## Model tiers$/ {on=1; next} on && /^## / {exit} on' "$out/ROSTER.md")
-roster_rows=$(printf '%s\n' "$roster_models" | grep '^| ' | grep -v '^| seat kind ')
-roster_seat_is() { # <model> <seats...>: each seat is named in one row of the section, and that row is on the model
-  local m=$1 s rows; shift
-  for s in "$@"; do
-    rows=$(printf '%s\n' "$roster_rows" | grep -F "\`$s\`")
-    [ "$(printf '%s\n' "$rows" | grep -c .)" -eq 1 ] || { echo "$s is in $(printf '%s\n' "$rows" | grep -c .) rows"; return 1; }
-    printf '%s' "$rows" | grep -qF "| \`$m\` |" || { echo "$s is not on $m in ROSTER.md"; return 1; }
-  done
-}
-check "the built ROSTER.md has one model row per seat kind" '[ "$(printf "%s\n" "$roster_rows" | grep -c .)" -eq 4 ]' "$roster_rows"
-check "the built ROSTER.md names every seat with exactly its MODEL_TABLE model" 'roster_seat_is deepseek/deepseek-v4.1-flash $deep_seats && roster_seat_is zai/glm-5.3 $glm_seats && roster_seat_is moonshotai/kimi-k3.1-pro $kimi_seats && roster_seat_is zai/glm-5.3-flash $light_seats'
-check "the built ROSTER.md lists each model'\''s accepted efforts" 'printf "%s\n" "$roster_rows" | grep -F "\`moonshotai/kimi-k3.1-pro\`" | grep -qF "| \`low\` \`high\` \`max\` |"'
-check "the built ROSTER.md names MODEL_TABLE as the source and README for prices" 'printf "%s" "$roster_models" | grep -q "MODEL_TABLE.*scripts/build-codex.sh.*README.*prices"'
 check "the built ROSTER.md drops the Claude pricing rationale" '! grep -qE "premium tier|Why full model IDs|Why pinned instead of inherit" "$out/ROSTER.md"'
 grep -Eq 'claude-(opus|sonnet|haiku|fable)' "$out/ROSTER.md"; scan=$?
 check "the built ROSTER.md holds no Claude model id" '[ "$scan" -eq 1 ]' "grep exit $scan"
+# Codex seats inherit the session's model, so no gateway or Gemini 4 id belongs anywhere in the build.
+gw_re='deepseek/deepseek-v4\.1-flash|moonshotai/kimi-k3|zai/glm-5\.3|gemini-4-(neon|hydrogen|carbon)'
+grep -rEq "$gw_re" "$out"; scan=$?
+check "no gateway or Gemini 4 model id leaks anywhere in the Codex build" '[ "$scan" -eq 1 ]' "grep exit $scan"
+mkdir -p "$sandbox/planted-ids"
+printf 'on deepseek/deepseek-v4.1-flash\n' > "$sandbox/planted-ids/deepseek"; printf 'on moonshotai/kimi-k3.1-pro\n' > "$sandbox/planted-ids/kimi"
+printf 'on zai/glm-5.3-flash\n' > "$sandbox/planted-ids/glm"; printf 'on gemini-4-carbon\n' > "$sandbox/planted-ids/gemini"
+check "the model id scan finds each planted gateway id and a planted Gemini 4 id" 'grep -rEl "$gw_re" "$sandbox/planted-ids" | wc -l | grep -q "^ *4$"'
+check "a Claude id in a source skill reads as the session GPT model in the built one" 'grep -q "claude-opus-5-5" "$root/skills/roster/hire.md" && grep -qF "the session GPT model" "$out/skills/roster/hire.md"'
 
 check "reflect and text-fix say they need a Claude Code session and stop there" 'for n in reflect text-fix; do grep -q "needs a Claude Code session" "$out/skills/$n/SKILL.md" && [ "$(wc -l < "$out/skills/$n/SKILL.md")" -lt 12 ] || exit 1; done'
 check "a shell call that ran reaches the adapter's record-read on PostToolUse" 'jq -e "[.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse record-read \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
@@ -125,11 +73,6 @@ mutate "a Claude model name left in a skill fails the check" "Claude model name 
 mutate "a subagent_type left in a skill fails the check" "skills/lead/SKILL.md: subagent_type left" 'printf "%s\n" "set subagent_type to x" >> skills/lead/SKILL.md'
 mutate "a role that is not TOML fails the check" "code-reviewer.toml: does not parse as TOML" 'printf "%s\n" "not = = toml" >> roles/code-reviewer.toml'
 mutate "a skill whose name differs from its folder fails the check" "skill folder lead: frontmatter name is 'leader'" 'edit "s/^name: lead\$/name: leader/" skills/lead/SKILL.md'
-mutate "a role pinned off the model table fails the check" "code-reviewer.toml: model 'moonshotai/kimi-k3' / effort 'high' is not the table's" 'edit "s#^model = .*#model = \"moonshotai/kimi-k3\"#" roles/code-reviewer.toml'
-mutate "a role on an effort its model accepts but its seat does not use fails the check" "planner.toml: model 'moonshotai/kimi-k3.1-pro' / effort 'low' is not the table's" 'edit "s#^model_reasoning_effort = .*#model_reasoning_effort = \"low\"#" roles/planner.toml'
-retired='mini''max/mini''max-m3.1-flash'
-mutate "a role on a retired model fails the check as outside the five allowed" "code-reviewer.toml: model '$retired' is not one of the five allowed models" 'edit "s#^model = .*#model = \"$retired\"#" roles/code-reviewer.toml'
-mutate "a role on a model outside the five allowed fails the check" "code-reviewer.toml: model 'zz/unlisted' is not one of the five allowed models" 'edit "s#^model = .*#model = \"zz/unlisted\"#" roles/code-reviewer.toml'
 mutate "a role with an empty description fails the check" "code-reviewer.toml: needs name = file name, a description and developer_instructions" 'edit "s#^description = .*#description = \"\"#" roles/code-reviewer.toml'
 mutate "a role file missing fails the check" "role count differs from the seat count" 'rm roles/test-writer.toml'
 mutate "a manifest without its hooks key fails the check" "manifest has no hooks" 'jq "del(.hooks)" .codex-plugin/plugin.json > "$sandbox/x" && cp "$sandbox/x" .codex-plugin/plugin.json'
@@ -139,82 +82,19 @@ mutate "a manual-only skill without its policy file fails the check" "skill refl
 mutate "a hook command the check cannot read fails the check" "unreadable command" 'edit "s/codex-adapter\\.sh/codex-adaptor.sh/" hooks/hooks.json'
 mutate "a hook whose script is not in the tree fails the check" "no hooks/lead-first.sh in the tree" 'rm hooks/lead-first.sh'
 mutate "a plugin-root path that resolves in the source but not in the build fails the check" "<plugin-root>/README.md exists in the source but not in the build" 'printf "%s\n" "see <plugin-root>/README.md" >> skills/lead/SKILL.md'
-mutate "a ROSTER.md model row moved off its MODEL_TABLE model fails the check" "ROSTER.md: model section is not the one MODEL_TABLE gives" 'edit "s#^\(| Planning and architecture review | .*\)moonshotai/kimi-k3.1-pro#\1zai/glm-5.3#" ROSTER.md'
+mutate "a changed provider in the roster fails the check" "ROSTER.md: expected OpenAI GPT session guidance" 'edit "s/OpenAI GPT model/other model/" ROSTER.md'
+mutate "a missing ROSTER.md fails the check" "ROSTER.md: missing" 'rm ROSTER.md'
+# only the marker's provider line changes, so the tree-level provider gate is the one thing that can fail it
+check "the Codex tree the provider case starts from is there and passes its check" '[ -f "$out/.kru-codex-build" ] && grep -qx "provider=openai" "$out/.kru-codex-build" && bash "$build" --check "$out" >/dev/null 2>&1'
+mutate "a Codex tree whose marker names the gateway provider fails the check and says so" "expected an OpenAI Codex tree" 'edit "s/^provider=.*/provider=gateway/" .kru-codex-build'
+mutate "a Codex tree whose marker omits provider fails the check and says so" "expected an OpenAI Codex tree" 'edit "/^provider=/d" .kru-codex-build'
 
-# a seat in no kind of the model table fails the build until it is placed
+# a new upstream seat builds and checks with no model table needed
 src="$sandbox/src"; mkdir -p "$src"
 git -C "$root" ls-files -z | tar -C "$root" --null -T - -cf - | tar -C "$src" -xf -
 sed 's/^name: stripe-specialist$/name: zz-new-seat/' "$root/agents/stripe-specialist.md" > "$src/agents/zz-new-seat.md"
-msg=$(bash "$src/scripts/build-codex.sh" "$sandbox/unlisted" 2>&1); c=$?
-check "a new seat missing from the model table fails the build" '[ "$c" -ne 0 ] && printf "%s" "$msg" | grep -q "agents/zz-new-seat.md is in no seat kind"' "$msg"
-
-# an effort pin the model does not accept fails the build; one it accepts builds and is kept in the
-# role. --check holds both against the source table, and against a role it is handed as already built.
-esrc="$sandbox/esrc"; mkdir -p "$esrc"
-git -C "$root" ls-files -z | tar -C "$root" --null -T - -cf - | tar -C "$esrc" -xf -
-# esed fails loudly when its sed changed nothing: a pin that drifted in agents/*.md would otherwise
-# leave the source untouched and the case below it would go red for an unrelated reason
-esed() {
-  sed "$1" "$2" > "$2.tmp" && mv "$2.tmp" "$2"
-  cmp -s "$2" "$root/${2#"$esrc"/}" && { report "esed: sed matched nothing in ${2#"$esrc"/}" false "[$1] left the file as the source has it"; return 1; }
-  return 0
-}
-# each case edits one agent file; putting it back keeps every build one line away from the source
-ereset() { cp "$root/agents/$1.md" "$esrc/agents/$1.md"; }
-eout="$sandbox/efforts"
-esed 's/^effort: .*$/effort: minimal/' "$esrc/agents/dispatch-auditor.md"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "GLM 5.3 Flash has no minimal, so a minimal pin builds as low with the build line" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"low\"" "$eout/roles/dispatch-auditor.toml" && printf "%s\n" "$msg" | grep -qxF "build-codex: agents/dispatch-auditor.md: effort '\''minimal'\'' -> '\''low'\'' (zai/glm-5.3-flash accepts low, high, max)"' "exit $c [$msg]"
-rm -rf "$eout"; ereset dispatch-auditor
-esed 's/^effort: .*$/effort: bogus/' "$esrc/agents/planner.md"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "a pin that is no ReasoningEffort value fails the build and names the model's set" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "agents/planner.md: effort '\''bogus'\'' is not a ReasoningEffort value; moonshotai/kimi-k3.1-pro accepts low, high, max"' "exit $c [$msg]"
-check "a failed build leaves no tree" '[ ! -e "$eout" ]'
-ereset planner
-esed 's/^effort: .*$/effort: max/' "$esrc/agents/planner.md"
-bash "$esrc/scripts/build-codex.sh" "$eout" >/dev/null 2>&1; c=$?
-check "a pin Kimi does accept is kept" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"max\"" "$eout/roles/planner.toml"' "exit $c"
-rm -rf "$eout"; ereset planner
-esed 's/^effort: .*$/effort: medium/' "$esrc/agents/code-reviewer.md"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "GLM 5.3 has no medium, so a medium pin builds as high with the build line" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"high\"" "$eout/roles/code-reviewer.toml" && printf "%s\n" "$msg" | grep -qxF "build-codex: agents/code-reviewer.md: effort '\''medium'\'' -> '\''high'\'' (zai/glm-5.3 accepts low, high, max)"' "exit $c [$msg]"
-rm -rf "$eout"; ereset code-reviewer
-esed 's/^effort: .*$/effort: none/' "$esrc/agents/code-reviewer.md"
-bash "$esrc/scripts/build-codex.sh" "$eout" >/dev/null 2>&1; c=$?
-check "GLM 5.3 has no none either, so a none pin builds as low" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"low\"" "$eout/roles/code-reviewer.toml"' "exit $c"
-rm -rf "$eout"; ereset code-reviewer
-esed 's/^model: .*$/&\neffort: xhigh/' "$esrc/agents/stripe-specialist.md"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "a planted xhigh on the DeepSeek group builds as max with the build line" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"max\"" "$eout/roles/stripe-specialist.toml" && printf "%s\n" "$msg" | grep -qxF "build-codex: agents/stripe-specialist.md: effort '\''xhigh'\'' -> '\''max'\'' (deepseek/deepseek-v4.1-flash accepts none, low, high, max)"' "exit $c [$msg]"
-rm -rf "$eout"; ereset stripe-specialist
-# no accepted value at or above the pin fails the build: drop max from Kimi's set and pin xhigh
-esed 's/^effort: .*$/effort: xhigh/' "$esrc/agents/planner.md"
-esed 's/^    KIMI: {"low", "high", "max"},$/    KIMI: {"low", "high"},/' "$esrc/scripts/build-codex.sh"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "a pin with no accepted value at or above it fails the build" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "agents/planner.md: effort '\''xhigh'\'' is not one moonshotai/kimi-k3.1-pro accepts (low, high), and none at or above it"' "exit $c [$msg]"
-rm -rf "$eout"; ereset planner; cp "$root/scripts/build-codex.sh" "$esrc/scripts/build-codex.sh"
-esed 's/^model: .*$/&\neffort: none/' "$esrc/agents/stripe-specialist.md"
-bash "$esrc/scripts/build-codex.sh" "$eout" >/dev/null 2>&1; c=$?
-check "an explicit none on DeepSeek builds and is kept" '[ "$c" -eq 0 ] && grep -q "^model_reasoning_effort = \"none\"" "$eout/roles/stripe-specialist.toml"' "exit $c"
-rm -rf "$eout"; ereset stripe-specialist
-# the seat's kind picks its model: a different Claude id in its model: row changes nothing
-esed 's/^model: .*$/model: claude-haiku-5-5/' "$esrc/agents/stripe-specialist.md"
-bash "$esrc/scripts/build-codex.sh" "$eout" >/dev/null 2>&1; c=$?
-check "a seat's Claude model pin does not pick its model" '[ "$c" -eq 0 ] && grep -q "^model = \"deepseek/deepseek-v4.1-flash\"" "$eout/roles/stripe-specialist.toml"' "exit $c"
-rm -rf "$eout"; ereset stripe-specialist
-# a model dropped from MODEL_EFFORTS no longer matches the allowed set: the build names both and exits 1
-esed '/^    GLM_FLASH: {"low"/d' "$esrc/scripts/build-codex.sh"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "an allowed model without a MODEL_EFFORTS row fails the build and says so" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "build-codex: MODEL_EFFORTS lists"' "exit $c [$msg]"
-cp "$root/scripts/build-codex.sh" "$esrc/scripts/build-codex.sh"
-esed '/^    KIMI_K3: {"low"/d' "$esrc/scripts/build-codex.sh"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "the unassigned allowed model needs its MODEL_EFFORTS row too" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "build-codex: MODEL_EFFORTS lists"' "exit $c [$msg]"
-cp "$root/scripts/build-codex.sh" "$esrc/scripts/build-codex.sh"
-esed 's#^     {"\*": GLM}),$#     {"*": "zz/other"}),#' "$esrc/scripts/build-codex.sh"
-msg=$(bash "$esrc/scripts/build-codex.sh" "$eout" 2>&1); c=$?
-check "a MODEL_TABLE kind on a model outside the five fails the build and says so" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is on zz/other, which is not an allowed model"' "exit $c [$msg]"
-rm -rf "$esrc" "$eout"
+msg=$(bash "$src/scripts/build-codex.sh" "$sandbox/newseat" 2>&1); c=$?
+check "a new upstream seat builds cleanly and inherits the session model" '[ "$c" -eq 0 ] && [ -f "$sandbox/newseat/roles/zz-new-seat.toml" ] && ! grep -qE "^(model|model_provider|model_reasoning_effort|model_providers|openai_base_url) =" "$sandbox/newseat/roles/zz-new-seat.toml" && bash "$src/scripts/build-codex.sh" --check "$sandbox/newseat" >/dev/null 2>&1' "exit $c [$msg]"
 
 # a source ROSTER.md whose model-section anchors moved fails the build and names them, so the Claude
 # model table is never shipped as it is
@@ -247,22 +127,17 @@ cp "$root/ROSTER.md" "$rsrc/ROSTER.md"
 bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
 check "the same copy with ROSTER.md put back builds" '[ "$c" -eq 0 ]' "exit $c"
 rm -rf "$rsrc" "$rout"
-rm -rf "$sandbox/leak"; cp -R "$out" "$sandbox/leak"
-edit 's/^model_reasoning_effort = .*/model_reasoning_effort = "medium"/' "$sandbox/leak/roles/code-reviewer.toml"
-msg=$(bash "$build" --check "$sandbox/leak" 2>&1); c=$?
-report "a built role with an effort its model rejects fails the check (zai/glm-5.3 rejects medium)" "$([ "$c" -ne 0 ] && printf '%s' "$msg" | grep -qF "effort 'medium' is not one zai/glm-5.3 accepts (low, high, max)" && echo true || echo false)" "exit $c: $msg"
-rm -rf "$sandbox/leak"
 
 # the install
 home="$sandbox/codex-home"
 mkdir -p "$home/agents"
-printf 'model = "kept"\n' > "$home/config.toml"
+printf 'model = "gpt-example"\n' > "$home/config.toml"
 printf 'name = "mine"\ndescription = "x"\ndeveloper_instructions = "x"\n' > "$home/agents/mine.toml"
 msg=$(bash "$build" --install "$home" 2>&1)
 plugin="$home/plugins/cache/kru/kru/local"
 check "install puts the plugin where Codex keeps an installed one" '[ -f "$plugin/.codex-plugin/plugin.json" ]'
 check "install puts the roles in the home's agents folder" '[ "$(ls "$home"/agents/*.toml | wc -l | tr -d " ")" = "$(( $(ls "$root/agents" | wc -l) + 1 ))" ]'
-check "install leaves config.toml and a role it did not write alone" '[ "$(cat "$home/config.toml")" = "model = \"kept\"" ] && [ -f "$home/agents/mine.toml" ]'
+check "install leaves config.toml and a role it did not write alone" '[ "$(cat "$home/config.toml")" = "model = \"gpt-example\"" ] && [ -f "$home/agents/mine.toml" ]'
 check "install resolves the plugin root to the install path" 'grep -q "$plugin/references/routing.md" "$plugin/skills/lead/SKILL.md" && ! grep -rq "<plugin-root>" "$plugin/skills" "$plugin/roles"'
 check "install names the config entry and does not write it" 'printf "%s" "$msg" | grep -q "plugins.\"kru@kru\"" && ! grep -q plugins "$home/config.toml"'
 check "install says the hooks need approving again after a changed build" 'printf "%s" "$msg" | grep -qi "approve the hooks again"'
@@ -282,6 +157,115 @@ bash "$build" --install "$home" --force >/dev/null 2>&1; c=$?
 check "--force builds over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ]' "exit $c"
 bash "$build" --force >/dev/null 2>&1; c=$?
 check "--force without an install exits 64" '[ "$c" -eq 64 ]' "exit $c"
+
+# A legacy install can have the same version and the same old pin in both copies.
+native() { bash "$build" "$@"; }
+printf 'preserve\n' > "$home/auth.json"
+edit '/^provider=/d' "$plugin/.kru-codex-build"
+printf '\nmodel = "zai/glm-5.3"\n' >> "$plugin/roles/planner.toml"
+cp "$plugin/roles/planner.toml" "$home/agents/planner.toml"
+msg=$(native --check "$plugin" 2>&1); c=$?
+check "a legacy gateway tree fails validation with expected messages" '[ "$c" -eq 1 ] && grep -qF "expected an OpenAI Codex tree" <<< "$msg" && grep -qF "planner.toml: Codex roles must inherit model" <<< "$msg"' "exit $c [$msg]"
+check "a same-version reinstall migrates legacy roles" 'native --install "$home" >/dev/null 2>&1 && native --check "$plugin" >/dev/null 2>&1'
+check "login files are preserved" 'grep -qx preserve "$home/auth.json"'
+python3 - "$root/agents" "$home/agents" "$plugin/roles" <<'PY'
+from pathlib import Path
+import sys, tomllib
+source, installed, roles = map(Path, sys.argv[1:])
+for seat in source.glob("*.md"):
+    name = seat.stem + ".toml"
+    raw = (installed / name).read_bytes()
+    assert raw == (roles / name).read_bytes(), name
+    role = tomllib.loads(raw.decode())
+    assert not {"model", "model_provider", "model_reasoning_effort", "model_providers", "openai_base_url"}.intersection(role), name
+    assert role["name"] == seat.stem and role["developer_instructions"].strip(), name
+    if seat.stem == "code-reviewer":
+        assert role["sandbox_mode"] == "read-only"
+PY
+c=$?
+check "all installed Codex roles inherit their session" '[ "$c" -eq 0 ]'
+printf 'x' > "$plugin/.sentinel"
+check "the same Codex profile skips the rebuild" 'native --install "$home" >/dev/null 2>&1 && [ -f "$plugin/.sentinel" ]'
+# copying a home to a new path invalidates the marker root, so --install must rebuild and rewrite paths
+moved="$sandbox/moved-home"
+cp -R "$home" "$moved"
+printf 'x' > "$moved/plugins/cache/kru/kru/local/.sentinel"
+check "reinstalling into a copied CODEX_HOME rebuilds for the new root" 'native --install "$moved" >/dev/null 2>&1 && [ ! -e "$moved/plugins/cache/kru/kru/local/.sentinel" ] && grep -qF "$moved/plugins/cache/kru/kru/local/references/routing.md" "$moved/plugins/cache/kru/kru/local/skills/lead/SKILL.md"'
+# a non-UTF-8 .toml file (such as macOS ._*.toml metadata) in agents/ is ignored rather than crashing
+printf '\xff\xfe\x00' > "$moved/agents/._meta.toml"
+msg=$(native --install "$moved" 2>&1); c=$?
+check "a non-UTF-8 stray .toml file in agents/ does not crash install" '[ "$c" -eq 0 ] && ! grep -q Traceback <<< "$msg" && [ -f "$moved/agents/._meta.toml" ]' "exit $c [$msg]"
+for key in model model_provider model_reasoning_effort model_providers openai_base_url; do
+  mutate "Codex rejects an explicit $key" "planner.toml: Codex roles must inherit $key" "printf '\n%s = \"pinned\"\n' '$key' >> roles/planner.toml"
+done
+printf '\nmodel = "zai/glm-5.3"\n' >> "$home/agents/planner.toml"
+check "an interrupted switch repairs the installed role" 'native --install "$home" >/dev/null 2>&1 && cmp -s "$home/agents/planner.toml" "$plugin/roles/planner.toml"'
+
+bad="$sandbox/wrong-home"
+mkdir "$bad"
+printf 'dummy login, not a credential\n' > "$bad/auth.json"
+cp "$bad/auth.json" "$sandbox/wrong-auth"
+for cfg in 'openai_base_url = "https://example.invalid/v1"' 'model_provider = "gateway"' 'model = "zai/glm-5.3"'; do
+  printf '%b\n' "$cfg" > "$bad/config.toml"
+  cp "$bad/config.toml" "$sandbox/wrong-config"
+  msg=$(native --install "$bad" 2>&1); c=$?
+  check "refuse non-OpenAI settings before writing roles" '[ "$c" -eq 1 ] && [ ! -e "$bad/agents" ] && grep -q "OpenAI GPT session" <<< "$msg" && ! grep -Eq "\bfx\b|Vercel AI Gateway" <<< "$msg"' "$msg"
+  check "refused [$cfg]: no plugin folder, and config.toml and the login file are as they were" '[ ! -e "$bad/plugins" ] && cmp -s "$bad/config.toml" "$sandbox/wrong-config" && cmp -s "$bad/auth.json" "$sandbox/wrong-auth"'
+done
+refused() { # <label> <config.toml text> <text the message holds>...
+  local label=$1 want missing=""
+  printf '%b\n' "$2" > "$bad/config.toml"
+  cp "$bad/config.toml" "$sandbox/wrong-config"
+  shift 2
+  msg=$(native --install "$bad" 2>&1); c=$?
+  for want in "wrong-home/config.toml" "$@"; do
+    grep -qF -- "$want" <<< "$msg" || missing="$missing [missing: $want]"
+  done
+  check "$label" '[ "$c" -eq 1 ] && [ -z "$missing" ]' "exit $c [$msg]$missing"
+  check "$label, and the home is left as it was" '[ ! -e "$bad/plugins" ] && [ ! -e "$bad/agents" ] && cmp -s "$bad/config.toml" "$sandbox/wrong-config" && cmp -s "$bad/auth.json" "$sandbox/wrong-auth"'
+}
+refused "a non-OpenAI model_provider is refused" 'model_provider = "gateway"' \
+  '`model_provider` is "gateway"' 'set it to "openai"'
+refused "a non-GPT model is refused" 'model = "zai/glm-5.3"' \
+  '`model` is "zai/glm-5.3"' 'starts with gpt-'
+refused "a lookalike OpenAI host is refused" 'openai_base_url = "https://user:hunter2@api.openai.com.example.com/v1?key=hunter2"' \
+  '`openai_base_url` points at the host "api.openai.com.example.com"' "remove the key"
+check "the refusal prints no credentials from the URL" '[ -n "$msg" ] && ! grep -q "hunter2" <<< "$msg"' "$msg"
+refused "a backslash URL is refused" 'openai_base_url = "https://user:hunter2@api.openai.com\\\\@evil.example/v1"' \
+  '`openai_base_url` is not a URL with a host' "remove the key"
+check "the backslash refusal prints no credentials from the URL" '[ -n "$msg" ] && ! grep -q "hunter2" <<< "$msg"' "$msg"
+refused "a hostless openai_base_url is refused" 'openai_base_url = "/v1"' \
+  '`openai_base_url` is not a URL with a host' "remove the key"
+refused "a malformed port on an OpenAI host is refused" 'openai_base_url = "https://api.openai.com:abc/v1"' \
+  '`openai_base_url` is not a URL with a host' "remove the key"
+refused "a non-string openai_base_url is refused" 'openai_base_url = 123' \
+  '`openai_base_url` is not a string' "remove the key"
+refused "a non-string model_provider is refused" 'model_provider = 123' \
+  '`model_provider` is not a string' 'set it to "openai"'
+refused "a non-string model is refused" 'model = 123' \
+  '`model` is not a string' 'starts with gpt-'
+refused "an http OpenAI endpoint is refused" 'openai_base_url = "http://api.openai.com/v1"' \
+  '`openai_base_url` does not use https for the host "api.openai.com"' "remove the key"
+refused "a top-level profile is refused" 'profile = "old"\n[profiles.old]\nmodel_provider = "vercel"' \
+  'Remove `profile` from config.toml' '`--profile old`'
+refused "an unsafe top-level profile name falls back to <name>" 'profile = "../escape"' \
+  'Remove `profile` from config.toml' '`--profile <name>`'
+refused "an unparsable config.toml is refused" 'not = = toml' "cannot parse" "Fix its TOML"
+regional="$sandbox/regional-home"
+mkdir "$regional"
+printf 'openai_base_url = "https://us.api.openai.com/v1"\n' > "$regional/config.toml"
+msg=$(native --install "$regional" 2>&1); c=$?
+check "a regional OpenAI endpoint installs" '[ "$c" -eq 0 ] && [ -f "$regional/agents/planner.toml" ]' "exit $c [$msg]"
+# the defaults check runs before the up-to-date fast path, so this reinstall into the home just built is
+# a full read of the config without a second build, proven live by the bad-config refusal right below it
+printf 'model_provider = "openai"\nopenai_base_url = "https://api.openai.com/v1"\n' > "$regional/config.toml"
+cp "$regional/config.toml" "$sandbox/regional-config"
+msg=$(native --install "$regional" 2>&1); c=$?
+check "explicit model_provider = openai and https://api.openai.com/v1 install and leave config.toml alone" '[ "$c" -eq 0 ] && cmp -s "$regional/config.toml" "$sandbox/regional-config"' "exit $c [$msg]"
+printf 'model_provider = "gateway"\n' > "$regional/config.toml"
+cp -R "$regional" "$sandbox/regional-before-bad"
+msg=$(native --install "$regional" 2>&1); c=$?
+check "an already-installed home still refuses a bad config.toml before the up-to-date fast path" '[ "$c" -eq 1 ] && grep -qF -- "is \"gateway\"" <<< "$msg" && grep -qF -- "model_provider" <<< "$msg" && diff -r "$sandbox/regional-before-bad" "$regional" >/dev/null' "exit $c [$msg]"
 
 # what the fast path must not skip: a role file gone, a stale role file of ours, a changed version
 printf 'x' > "$plugin/.sentinel"
@@ -345,7 +329,7 @@ check "a refused install over an earlier one leaves the plugin, the roles and a 
 # exit codes: 0 done, 1 failed, 64 usage
 help=$(bash "$build" --help 2>"$sandbox/helperr"); c=$?
 check "--help prints the usage to stdout and exits 0" '[ "$c" -eq 0 ] && printf "%s" "$help" | grep -q "^usage:" && [ ! -s "$sandbox/helperr" ]' "exit $c"
-check "--help is Codex-only and does not mention --target, fx or agy" '! printf "%s" "$help" | grep -Eq -- "--target|--fx-home|\bfx\b|\bagy\b"' "$help"
+check "--help is Codex-only and does not mention --target, --fx-home, --fx-provider, fx or agy" '! printf "%s" "$help" | grep -Eq -- "--target|--fx-home|--fx-provider|\bfx\b|\bagy\b"' "$help"
 bash "$build" --target agy "$sandbox/t" >/dev/null 2>&1; c=$?
 check "--target agy exits 64 and creates nothing" '[ "$c" -eq 64 ] && [ ! -e "$sandbox/t" ]' "exit $c"
 bash "$build" --target fx "$sandbox/t" >/dev/null 2>&1; c=$?
@@ -354,6 +338,8 @@ bash "$build" --target=agy "$sandbox/t" >/dev/null 2>&1; c=$?
 check "--target=agy exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --fx-home "$sandbox/t" >/dev/null 2>&1; c=$?
 check "--fx-home exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --fx-provider google --verify >/dev/null 2>&1; c=$?
+check "--fx-provider exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --install --fx-home >/dev/null 2>&1; c=$?
 check "--install with a flag-shaped path exits 64" '[ "$c" -eq 64 ]' "exit $c"
 mkdir -p "$sandbox/old-agy" && printf 'root=/tmp/x\ntarget=agy\nversion=0.1.0\n' > "$sandbox/old-agy/.kru-codex-build"
