@@ -57,6 +57,11 @@ prompt s1 "fix the failing build"
 run PreToolUse require-lead "$(edit_call s1)"
 [ "$code" -eq 2 ] && printf '%s' "$err" | grep -q 'has not loaded the lead contract' && ok=true || ok=false
 report "an edit before the lead contract is loaded is blocked" "$ok" "exit $code [$err]"
+ok=false
+printf '%s' "$err" | grep -qF '$kru:lead' && printf '%s' "$err" | grep -qF '$kru:designer' \
+  && printf '%s' "$err" | grep -qF 'exec_command' && printf '%s' "$err" | grep -qF 'apply_patch' \
+  && ! printf '%s' "$err" | grep -Eq 'Read, Grep and Glob|read-only Bash|/kru:|invoke the kru:lead' && ok=true
+report "require-lead block message uses Codex-native tool and skill names" "$ok" "[$err]"
 run PreToolUse require-lead "$(edit_call s1)"
 report "the gate fires once per session" "$([ "$code" -eq 0 ] && echo true || echo false)" "exit $code [$err]"
 
@@ -174,6 +179,10 @@ prompt b1 'let us brainstorm: $kru:brainstorm a new cli'
 run PreToolUse brainstorm-guard "$(edit_call b1)"
 [ "$code" -eq 2 ] && printf '%s' "$err" | grep -q 'brainstorm writes nothing' && ok=true || ok=false
 report "an edit after a brainstorm load is blocked" "$ok" "exit $code [$err]"
+ok=false
+printf '%s' "$err" | grep -qF 'invoke $kru:brief (or read skills/brief/SKILL.md)' \
+  && ! printf '%s' "$err" | grep -qF 'Read skills/brief/SKILL.md' && ok=true
+report "brainstorm-guard block message uses Codex-native skill mention" "$ok" "[$err]"
 run PreToolUse brainstorm-guard "$(bash_call b1 "echo hi > note.txt")"
 report "a shell write is blocked too" "$([ "$code" -eq 2 ] && echo true || echo false)" "exit $code [$err]"
 run PreToolUse brainstorm-guard "$(bash_call b1 "ls")"
@@ -219,6 +228,17 @@ printf '%s' "$out" | jq -e '
   and ($h.updatedInput.agent_type == "code-reviewer")' >/dev/null 2>&1 || ok=false
 report "a supplied line comes back as an allow with Codex's own argument names" "$ok" "exit $code [$out]"
 
+run PreToolUse check-handoff "$(payload PreToolUse h3b "$(jq -nc '{tool_name:"spawn_agent", tool_use_id:"u2b", tool_input:{agent_type:"code-reviewer", message:"Review the diff in the working tree.", task_name:"review-v2", fork_turns:"none"}}')")"
+ok=true
+[ "$code" -eq 0 ] || ok=false
+printf '%s' "$out" | jq -e '
+  .hookSpecificOutput as $h
+  | $h.permissionDecision == "allow"
+  and ($h.updatedInput | keys | sort) == ["agent_type", "fork_turns", "message", "task_name"]
+  and $h.updatedInput.fork_turns == "none"
+  and ($h.updatedInput.message | test("learnings channel"))' >/dev/null 2>&1 || ok=false
+report "check-handoff preserves Multi-Agent v2 fork_turns on updatedInput" "$ok" "exit $code [$out]"
+
 run PreToolUse check-handoff "$(spawn h4 worker "Do the thing at src/app.ts:42")"
 report "an agent that is not a kru seat passes" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
 
@@ -235,6 +255,8 @@ report "a spawn of an agent that is not a seat logs nothing" "$([ ! -e "$audit/l
 run Stop nudge-audit "$(payload Stop l1 "$(jq -nc '{stop_hook_active:false, last_assistant_message:"done"}')")"
 printf '%s' "$out" | jq -e '.decision == "block" and (.reason | test("dispatch audit pending"))' >/dev/null 2>&1 && ok=true || ok=false
 report "a stop with an unaudited dispatch is held once, with the audit instruction" "$ok" "exit $code [$out]"
+printf '%s' "$out" | jq -e '(.reason | contains("spawn_agent") and contains("wait_agent") and contains("dispatch-auditor")) and (.reason | test("run_in_background|kru:dispatch-auditor") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "nudge-audit reason uses Codex spawn_agent and wait_agent wording" "$ok" "[$out]"
 run Stop nudge-audit "$(payload Stop l1 "$(jq -nc '{stop_hook_active:false, last_assistant_message:"done"}')")"
 report "the same dispatch count is not nudged twice" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
 run Stop nudge-audit "$(payload Stop l3 "$(jq -nc '{stop_hook_active:false, last_assistant_message:"done"}')")"
@@ -263,6 +285,8 @@ start() { payload SessionStart "$1" "$(jq -nc --arg s "${2:-startup}" '{source:$
 run SessionStart lead-first "$(start c1 resume)"
 printf '%s' "$out" | jq -e --arg p "$root/skills/lead/SKILL.md" '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | contains($p))' >/dev/null 2>&1 && ok=true || ok=false
 report "lead-first hands the session the lead contract's path" "$ok" "exit $code [$out]"
+printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | (contains("$kru:lead") and contains("$kru:designer") and contains("$kru: skill") and contains("exec_command") and contains("apply_patch")) and (test("Read, Grep and Glob|read-only Bash|/kru:|invoke kru:lead") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "lead-first SessionStart context uses Codex-native tool and skill names" "$ok" "[$out]"
 
 repo="$sandbox/repo"
 mkdir -p "$repo" && git -C "$repo" init -q
@@ -270,6 +294,8 @@ cwd="$repo"
 run SessionStart setup-nudge "$(start c2)"
 printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | test("no kru sheet")' >/dev/null 2>&1 && ok=true || ok=false
 report "a repo with no sheet gets the setup reminder" "$ok" "exit $code [$out]"
+printf '%s' "$out" | jq -e --arg p "$root/skills/setup/SKILL.md" '.hookSpecificOutput.additionalContext | (contains("$kru:setup") and contains($p)) and (test("CLAUDE_PLUGIN_ROOT|Read ") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "setup-nudge SessionStart context uses Codex-native \$kru:setup with resolved path" "$ok" "[$out]"
 mkdir -p "$repo/.claude" && printf '<!-- kru v0.1.0 -->\n' > "$repo/.claude/CLAUDE.md"
 run SessionStart setup-nudge "$(start c3)"
 report "a repo with a sheet is left alone" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
@@ -300,6 +326,29 @@ report "stop pushes what changed" "$ok" "exit $code [$out]"
 # --- the adapter itself --------------------------------------------------------------------------------------------
 run PreToolUse not-a-hook "$(edit_call z1)"
 report "an unknown hook is a no-op" "$([ "$code" -eq 0 ] && [ -z "$out" ] && [ -z "$err" ] && echo true || echo false)" "exit $code [$out] [$err]"
+
+# rewritten stderr keeps a trailing newline
+prompt nl1 "go"
+raw_err="$sandbox/raw_err"
+(cd "$cwd" && printf '%s' "$(edit_call nl1)" | env -u KRU_HOME -u KRU_NO_LEAD_GATE -u CLAUDE_PLUGIN_ROOT -u PLUGIN_ROOT \
+  HOME="$home" bash "$adapter" PreToolUse require-lead "$root" >/dev/null 2>"$raw_err")
+ok=false
+[ -s "$raw_err" ] && [ "$(tail -c 1 "$raw_err" | wc -l | tr -d ' ')" = "1" ] && ok=true
+report "rewritten hook stderr ends with a newline" "$ok" "missing trailing newline"
+
+# systemMessage and generic /kru:<skill> rewrite (keeping URLs untouched)
+fake_root="$sandbox/fake-root"
+mkdir -p "$fake_root/hooks" "$fake_root/scripts"
+cp "$adapter" "$fake_root/hooks/codex-adapter.sh"
+cp "$root/scripts/kru-store.sh" "$fake_root/scripts/kru-store.sh"
+cat > "$fake_root/hooks/sysmsg.sh" <<'SH'
+#!/bin/bash
+jq -n '{systemMessage: "Run /kru:setup or see https://example.com/kru:keep (plain read-only Bash commands)."}'
+SH
+chmod +x "$fake_root/hooks/sysmsg.sh"
+out=$(cd "$cwd" && printf '%s' "$(start sm1)" | HOME="$home" bash "$fake_root/hooks/codex-adapter.sh" SessionStart sysmsg "$fake_root")
+printf '%s' "$out" | jq -e '.systemMessage | contains("$kru:setup") and contains("https://example.com/kru:keep") and contains("exec_command") and (contains("/kru:setup") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "adapter rewrites systemMessage and generic /kru:<skill> without touching URLs" "$ok" "[$out]"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
