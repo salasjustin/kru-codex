@@ -355,13 +355,13 @@ def write(path, text):
 def tracked(f):
     return not {"node_modules", ".DS_Store"} & set(f.parts)
 
-def copy_file(src, dst, root, rel, md_rules=True):
+def copy_file(src, dst, root, rel):
     dst.parent.mkdir(parents=True, exist_ok=True)
     if is_text(src):
         text = src.read_text(encoding="utf-8")
         if rel in DOC_TRANSFORMS:
             text = DOC_TRANSFORMS[rel](text)
-        text = rewrite(text, root, rel) if md_rules and src.suffix == ".md" else rewrite_root(text, root)
+        text = rewrite(text, root, rel) if src.suffix == ".md" else rewrite_root(text, root)
         if root == ROOT_TOKEN and src.suffix == ".md" and ROOT_TOKEN in text and "install dir" not in text:
             text = prepend_note(text, ROOT_NOTE)
         write(dst, text)
@@ -489,7 +489,10 @@ def up_to_date(tree):
     marker = Path(tree) / MARKER
     if not marker.is_file():
         return False
-    return marker_fields(marker).get("version") == (REPO / "VERSION").read_text().strip()
+    fields = marker_fields(marker)
+    if fields.get("target") not in (None, "codex"):
+        return False
+    return fields.get("version") == (REPO / "VERSION").read_text(encoding="utf-8").strip()
 
 def claim(out):
     """die unless out is absent, an empty directory, or a tree this script built."""
@@ -607,7 +610,12 @@ def check(out):
         die(f"{out} is not a directory")
     if not marker.is_file():
         die(f"{out} is not a tree this script built")
-    root = marker_fields(marker).get("root", "")
+    fields = marker_fields(marker)
+    if fields.get("target") not in (None, "codex"):
+        die(f"{out} is not a Codex tree this script built")
+    root = fields.get("root", "")
+    if not root:
+        fail("marker has no root")
     try:
         man = json.loads((out / ".codex-plugin/plugin.json").read_text())
     except Exception as e:
@@ -703,14 +711,15 @@ def check(out):
             if m:
                 fail(f"{f.relative_to(out).as_posix()}: Claude model name {m.group(0)!r} left")
     # a path under the plugin root that resolves in the source resolves in the build
-    ref = re.compile(re.escape(root) + r"/([A-Za-z0-9_][A-Za-z0-9_./-]*)")
-    for f in scan:
-        if not is_text(f):
-            continue
-        for m in ref.finditer(f.read_text(encoding="utf-8")):
-            path = m.group(1).rstrip(".")
-            if (REPO / path).exists() and not (out / path).exists():
-                fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
+    if root:
+        ref = re.compile(re.escape(root) + r"/([A-Za-z0-9_][A-Za-z0-9_./-]*)")
+        for f in scan:
+            if not is_text(f):
+                continue
+            for m in ref.finditer(f.read_text(encoding="utf-8")):
+                path = m.group(1).rstrip(".")
+                if (REPO / path).exists() and not (out / path).exists():
+                    fail(f"{f.relative_to(out).as_posix()}: {root}/{path} exists in the source but not in the build")
     if bad:
         print("\n".join(sorted(set(bad))))
         print(f"build-codex: {len(set(bad))} problem(s)")
@@ -741,13 +750,13 @@ def main(argv):
         sys.exit(64)
     if len(argv) == 2 and argv[1] in ("-h", "--help"):
         sys.stdout.write(USAGE)
-    elif len(argv) == 2 and not argv[1].startswith("-"):
+    elif len(argv) == 2 and argv[1] and not argv[1].startswith("-"):
         n = build(argv[1], ROOT_TOKEN)
-        version = (REPO / 'VERSION').read_text().strip()
+        version = (REPO / 'VERSION').read_text(encoding="utf-8").strip()
         print(f"built kru {version} for Codex into {argv[1]} ({n} roles)")
-    elif len(argv) == 3 and argv[1] == "--install":
+    elif len(argv) == 3 and argv[1] == "--install" and argv[2] and not argv[2].startswith("-"):
         install(argv[2])
-    elif len(argv) == 3 and argv[1] == "--check":
+    elif len(argv) == 3 and argv[1] == "--check" and argv[2] and not argv[2].startswith("-"):
         check(argv[2])
     elif len(argv) == 2 and argv[1] == "--verify":
         tmp = tempfile.mkdtemp()
