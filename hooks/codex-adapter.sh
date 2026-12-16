@@ -114,7 +114,7 @@ codex_msg_jq='
 def codex_msg:
   gsub("Read \\$\\{CLAUDE_PLUGIN_ROOT\\}/skills/setup/SKILL\\.md \\((?<p>[^)]+)\\)"; "invoke $kru:setup (or read " + .p + ")")
   | gsub("invoke kru:lead \\(or Read (?<p>[^)]+)\\)"; "invoke $kru:lead (or read " + .p + " via exec_command)")
-  | gsub("Read (?<p>[^ ]+/skills/lead/SKILL\\.md) \\(or invoke the kru:lead skill;"; "read " + .p + " via exec_command (or invoke $kru:lead;")
+  | gsub("Read (?<p>[^\\n]+?/skills/lead/SKILL\\.md) \\(or invoke the kru:lead skill;"; "read " + .p + " via exec_command (or invoke $kru:lead;")
   | split("Read skills/brief/SKILL.md") | join("invoke $kru:brief (or read skills/brief/SKILL.md)")
   | gsub("Dispatch the kru:dispatch-auditor subagent exactly once, in the foreground \\(run_in_background false\\) so it has returned before you answer"; "Spawn the dispatch-auditor role once via spawn_agent (agent_type \"dispatch-auditor\") and collect it with wait_agent before you answer")
   | gsub("invoke kru:designer"; "invoke $kru:designer")
@@ -138,7 +138,7 @@ fi
 if [ -s "$err" ]; then
   rewritten_err=$(jq -Rrs "$codex_msg_jq"'codex_msg' < "$err" 2>/dev/null)
   if [ -n "$rewritten_err" ]; then
-    printf '%s' "$rewritten_err" >&2
+    printf '%s\n' "$rewritten_err" >&2
   else
     cat "$err" >&2
   fi

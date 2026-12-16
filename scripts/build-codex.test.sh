@@ -77,13 +77,22 @@ check "lead, ROSTER.md and SOURCES.md use Codex 0.178 Multi-Agent v2 native name
   && ! grep -qF "claude-code-guide" "$out/SOURCES.md" \
   && ! grep -qF "bundled Claude Code" "$out/skills/lead/SKILL.md" \
   && grep -qF "\`followup_task\`" "$out/skills/lead/references/dispatch-brief.md" \
-  && grep -qF "\`explorer\`" "$out/roles/code-reviewer.toml" \
-  && ! grep -qE "\`(send_input|close_agent|Explore)\`" "$out/skills/lead/SKILL.md" "$out/skills/lead/references/dispatch-brief.md" "$out/skills/reflect/SKILL.md" "$out/ROSTER.md" "$out/SOURCES.md" "$out/roles/code-reviewer.toml"
+  && grep -qF "\`explorer\`" "$out/roles/code-reviewer.toml"
 '
+v1_re='`(send_input|close_agent|Explore)`'
+grep -rEq "$v1_re" "$out/skills" "$out/roles" "$out/references" "$out/ROSTER.md" "$out/SOURCES.md" "$out/TRACKER.md" "$out/PREFERENCES.md"; scan=$?
+check "no legacy v1 multi-agent tool name or Explore leaks anywhere in the built tree" '[ "$scan" -eq 1 ]' "grep exit $scan"
+mkdir -p "$sandbox/planted-v1"
+printf 'use `send_input`\n' > "$sandbox/planted-v1/a"; printf 'use `close_agent`\n' > "$sandbox/planted-v1/b"; printf 'use `Explore`\n' > "$sandbox/planted-v1/c"
+check "the v1/Explore scan finds all three planted terms" 'grep -rEl "$v1_re" "$sandbox/planted-v1" | wc -l | grep -q "^ *3$"'
 check "a shell call that ran reaches the adapter's record-read on PostToolUse" 'jq -e "[.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse record-read \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
+check "spawn_agent hooks wire check-handoff on PreToolUse and log-dispatch on PostToolUse" '
+  jq -e "[.hooks.PreToolUse[] | select(.matcher == \"spawn_agent\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PreToolUse check-handoff \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null \
+  && jq -e "[.hooks.PostToolUse[] | select(.matcher == \"spawn_agent\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse log-dispatch \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null
+'
 check "plugin-root and tool names are rewritten" '! grep -rq "CLAUDE_PLUGIN_ROOT" "$out/skills" && grep -q "<plugin-root>/references/routing.md" "$out/skills/lead/SKILL.md"'
 
-# --no-hooks and --root builds
+# --no-hooks and --root builds (combined and standalone)
 nh="$sandbox/no-hooks"
 bash "$build" --no-hooks --root /opt/kru-codex "$nh" >/dev/null 2>&1; c=$?
 check "--no-hooks --root builds cleanly and passes --check" '[ "$c" -eq 0 ] && bash "$build" --check "$nh" >/dev/null 2>&1' "exit $c"
@@ -97,14 +106,28 @@ check "--no-hooks omits hooks/, agents/ and manifest.hooks while keeping all ski
   && grep -qF "/opt/kru-codex/references/routing.md" "$nh/skills/lead/SKILL.md" \
   && ! grep -rq "<plugin-root>" "$nh/skills" "$nh/roles"
 '
+nh_only="$sandbox/no-hooks-only"
+bash "$build" --no-hooks "$nh_only" >/dev/null 2>&1; c=$?
+check "standalone --no-hooks uses the hooks-free root note and passes --check" '[ "$c" -eq 0 ] && bash "$build" --check "$nh_only" >/dev/null 2>&1 && grep -qF "holds \`skills/\` and \`references/\`." "$nh_only/skills/reflect/SKILL.md" && ! grep -qF "and \`hooks/\`." "$nh_only/skills/reflect/SKILL.md"' "exit $c"
+root_only="$sandbox/root-only"
+bash "$build" --root /opt/kru-hooks "$root_only" >/dev/null 2>&1; c=$?
+check "standalone --root resolves paths while keeping hooks" '[ "$c" -eq 0 ] && bash "$build" --check "$root_only" >/dev/null 2>&1 && [ -d "$root_only/hooks" ] && grep -qx "hooks=1" "$root_only/.kru-codex-build" && grep -qF "/opt/kru-hooks/references/routing.md" "$root_only/skills/lead/SKILL.md"' "exit $c"
 rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
 mkdir -p "$sandbox/nh-leak/hooks"
 msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
 check "--check rejects hooks/ inside a hooks-free build" '[ "$c" -ne 0 ] && grep -qF "hooks-free build must not contain hooks/" <<< "$msg"' "exit $c [$msg]"
 rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
+mkdir -p "$sandbox/nh-leak/agents"
+msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
+check "--check rejects agents/ inside a hooks-free build" '[ "$c" -ne 0 ] && grep -qF "hooks-free build must not contain agents/" <<< "$msg"' "exit $c [$msg]"
+rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
 jq '.hooks = "./hooks/hooks.json"' "$sandbox/nh-leak/.codex-plugin/plugin.json" > "$sandbox/x" && cp "$sandbox/x" "$sandbox/nh-leak/.codex-plugin/plugin.json"
 msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
 check "--check rejects manifest.hooks inside a hooks-free build" '[ "$c" -ne 0 ] && grep -qF "hooks-free build manifest must not set hooks" <<< "$msg"' "exit $c [$msg]"
+rm -rf "$sandbox/nh-leak"; cp -R "$nh" "$sandbox/nh-leak"
+sed 's/^hooks=.*/hooks=bogus/' "$sandbox/nh-leak/.kru-codex-build" > "$sandbox/x" && cp "$sandbox/x" "$sandbox/nh-leak/.kru-codex-build"
+msg=$(bash "$build" --check "$sandbox/nh-leak" 2>&1); c=$?
+check "--check rejects an invalid hooks marker value" '[ "$c" -ne 0 ] && grep -qF "marker has invalid hooks value" <<< "$msg"' "exit $c [$msg]"
 
 # the check fails on each thing it guards, and says which: a bare non-zero exit would stay green
 # if the check died for some other reason
@@ -177,9 +200,10 @@ cp "$root/ROSTER.md" "$rsrc/ROSTER.md"
 bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
 check "the same copy with ROSTER.md put back builds" '[ "$c" -eq 0 ]' "exit $c"
 # an unmatched REWORDS anchor fails the build instead of silently shipping Claude wording
+rm -rf "$rout"
 sed 's/your stack is Claude Code itself/your stack is something else/' "$root/skills/lead/SKILL.md" > "$rsrc/skills/lead/SKILL.md"
 msg=$(bash "$rsrc/scripts/build-codex.sh" "$rout" 2>&1); c=$?
-check "an unmatched REWORDS anchor fails the build and names the file" '[ "$c" -eq 1 ] && grep -qF "unmatched REWORDS anchor" <<< "$msg" && grep -qF "skills/lead/SKILL.md" <<< "$msg"' "exit $c [$msg]"
+check "an unmatched REWORDS anchor fails the build and names the file" '[ "$c" -eq 1 ] && [ ! -e "$rout" ] && grep -qF "unmatched REWORDS anchor" <<< "$msg" && grep -qF "skills/lead/SKILL.md" <<< "$msg"' "exit $c [$msg]"
 rm -rf "$rsrc" "$rout"
 
 # the install
@@ -212,7 +236,7 @@ check "--force builds over a tree at the same version" '[ "$c" -eq 0 ] && [ ! -e
 # switching between hooks and --no-hooks rebuilds even at the same version
 printf 'x' > "$plugin/.sentinel"
 msg=$(bash "$build" --install "$home" --no-hooks 2>&1); c=$?
-check "--install --no-hooks rebuilds a hooks install at the same version and drops hooks/" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ] && [ ! -e "$plugin/hooks" ] && grep -qx "hooks=0" "$plugin/.kru-codex-build" && grep -qF "Installed hooks-free" <<< "$msg" && bash "$build" --check "$plugin" >/dev/null 2>&1' "exit $c [$msg]"
+check "--install --no-hooks rebuilds a hooks install at the same version and drops hooks/ and plugin agents/ while keeping home roles" '[ "$c" -eq 0 ] && [ ! -e "$plugin/.sentinel" ] && [ ! -e "$plugin/hooks" ] && [ ! -e "$plugin/agents" ] && [ "$(ls "$home"/agents/*.toml | wc -l | tr -d " ")" = "$(( $(ls "$root/agents" | wc -l) + 1 ))" ] && grep -qx "hooks=0" "$plugin/.kru-codex-build" && grep -qF "Installed hooks-free" <<< "$msg" && bash "$build" --check "$plugin" >/dev/null 2>&1' "exit $c [$msg]"
 printf 'x' > "$plugin/.sentinel"
 msg=$(bash "$build" --install "$home" --no-hooks 2>&1); c=$?
 check "a second --install --no-hooks is a no-op" '[ "$c" -eq 0 ] && [ -f "$plugin/.sentinel" ]' "exit $c [$msg]"
@@ -411,10 +435,79 @@ bash "$build" --root /opt/x --install "$home" >/dev/null 2>&1; c=$?
 check "--root with --install exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --no-hooks --check "$out" >/dev/null 2>&1; c=$?
 check "--no-hooks with --check exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --no-hooks --live-check "$out" >/dev/null 2>&1; c=$?
+check "--no-hooks with --live-check exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --no-hooks --verify >/dev/null 2>&1; c=$?
+check "--no-hooks with --verify exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --root /opt/x --check "$out" >/dev/null 2>&1; c=$?
+check "--root with --check exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --no-hooks --help >/dev/null 2>&1; c=$?
+check "--no-hooks with --help exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --live-check --nope >/dev/null 2>&1; c=$?
 check "--live-check with a flag-shaped path exits 64" '[ "$c" -eq 64 ]' "exit $c"
 msg=$(CODEX_BIN=/nonexistent/codex bash "$build" --live-check "$out" 2>&1); c=$?
 check "--live-check without codex exits 1 with a clear message" '[ "$c" -eq 1 ] && grep -qF "live-check requires" <<< "$msg" && ! grep -q Traceback <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN=/nonexistent/codex bash "$build" --verify 2>&1); c=$?
+check "--verify fails when CODEX_BIN is explicitly set to a missing binary" '[ "$c" -eq 1 ] && grep -qF "CODEX_BIN is set but not executable" <<< "$msg"' "exit $c [$msg]"
+
+# stub CODEX_BIN tests exercising live_check() protocol handling (including pipelined multi-line writes)
+stub="$sandbox/stub-codex"
+cat > "$stub" <<'SH'
+#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+mode = os.environ.get("STUB_MODE", "ok")
+args = sys.argv[1:]
+if args == ["--version"]:
+    if mode == "bad-ver":
+        print("version error on stdout")
+        sys.exit(2)
+    print("codex-cli 0.178.0-stub")
+    sys.exit(0)
+if "--print-startup-config" in args:
+    if mode == "bad-config":
+        print("bad config on stderr", file=sys.stderr)
+        sys.exit(1)
+    print('{"appServerVersion":"0.178.0-stub"}')
+    sys.exit(0)
+if args[:2] == ["app-server", "--stdio"]:
+    if mode == "crash":
+        print("app-server crashed on startup", file=sys.stderr)
+        sys.exit(1)
+    home = Path(os.environ["CODEX_HOME"])
+    plugin = home / "plugins" / "cache" / "kru" / "kru" / "local"
+    skills = [{"name": f"kru:{d.name}"} for d in sorted((plugin / "skills").iterdir()) if d.is_dir()]
+    if mode == "missing-skill":
+        skills = [s for s in skills if s["name"] != "kru:reflect"]
+    errors = ["broken skill"] if mode == "skill-error" else []
+    # write all 3 responses in one chunk to verify unbuffered select/read handling
+    out = "".join(json.dumps(m) + "\n" for m in (
+        {"jsonrpc": "2.0", "id": 1, "result": {"ok": True}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"data": [{"skills": skills, "errors": errors}]}},
+        {"jsonrpc": "2.0", "id": 3, "result": {"thread": {"id": "t1"}}},
+    ))
+    sys.stdout.write(out)
+    sys.stdout.flush()
+    sys.exit(0)
+sys.exit(1)
+SH
+chmod +x "$stub"
+msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check succeeds against a pipelined codex app-server stub (with hooks)" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, with hooks," <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$nh" 2>&1); c=$?
+check "--live-check succeeds against a hooks-free tree" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" STUB_MODE=bad-ver bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check reports stdout details on --version failure" '[ "$c" -eq 1 ] && grep -qF "version error on stdout" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" STUB_MODE=bad-config bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check reports stderr details on --strict-config failure" '[ "$c" -eq 1 ] && grep -qF "bad config on stderr" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" STUB_MODE=crash bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check reports stderr details when app-server exits early" '[ "$c" -eq 1 ] && grep -qF "app-server crashed on startup" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" STUB_MODE=skill-error bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check fails when skills/list reports errors" '[ "$c" -eq 1 ] && grep -qF "skills/list reported errors" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" STUB_MODE=missing-skill bash "$build" --live-check "$out" 2>&1); c=$?
+check "--live-check fails when a skill is missing from discovery" '[ "$c" -eq 1 ] && grep -qF "codex discovered" <<< "$msg"' "exit $c [$msg]"
+msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$sandbox/other" 2>&1); c=$?
+check "--live-check refuses a directory this script did not build" '[ "$c" -eq 1 ] && grep -qF "is not a tree this script built" <<< "$msg"' "exit $c [$msg]"
 mkdir -p "$sandbox/old-agy" && printf 'root=/tmp/x\ntarget=agy\nversion=0.1.0\n' > "$sandbox/old-agy/.kru-codex-build"
 msg=$(bash "$build" --check "$sandbox/old-agy" 2>&1); c=$?
 check "--check refuses an older non-Codex build marker" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is not a Codex tree"' "exit $c [$msg]"

@@ -775,7 +775,8 @@ def live_check(out, codex_bin=None):
         die("live-check requires `codex` on PATH (or CODEX_BIN)")
     ver_run = subprocess.run([codex, "--version"], capture_output=True, text=True, timeout=10)
     if ver_run.returncode != 0:
-        die(f"codex --version failed (exit {ver_run.returncode}): {ver_run.stderr.strip()}")
+        detail = (ver_run.stderr or ver_run.stdout).strip()
+        die(f"codex --version failed (exit {ver_run.returncode}): {detail}")
     codex_ver = ver_run.stdout.strip()
     want_skills = len([p for p in (out / "skills").iterdir() if p.is_dir()])
     want_roles = len(list((out / "roles").glob("*.toml")))
@@ -796,53 +797,80 @@ def live_check(out, codex_bin=None):
             capture_output=True, text=True, env=env, timeout=20,
         )
         if startup.returncode != 0:
-            die(f"codex app-server --strict-config failed (exit {startup.returncode}): {startup.stderr.strip()}")
-        proc = subprocess.Popen(
-            [codex, "app-server", "--stdio"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, env=env,
-        )
-        try:
-            for req in (
-                {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                 "params": {"clientInfo": {"name": "kru-codex-check", "version": "1.0"}}},
-                {"jsonrpc": "2.0", "method": "initialized", "params": {}},
-                {"jsonrpc": "2.0", "id": 2, "method": "skills/list",
-                 "params": {"cwds": [str(tmp)], "forceReload": True}},
-                {"jsonrpc": "2.0", "id": 3, "method": "thread/start",
-                 "params": {"cwd": str(tmp), "ephemeral": True}},
-            ):
-                proc.stdin.write(json.dumps(req) + "\n")
-            proc.stdin.flush()
+            detail = (startup.stderr or startup.stdout).strip()
+            die(f"codex app-server --strict-config failed (exit {startup.returncode}): {detail}")
+        with tempfile.TemporaryFile() as err_file:
+            proc = subprocess.Popen(
+                [codex, "app-server", "--stdio"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err_file,
+                bufsize=0, env=env,
+            )
             seen = {}
-            deadline = time.monotonic() + 20.0
-            for _ in range(60):
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    die("codex app-server timed out waiting for initialize/skills/list/thread/start")
-                ready, _, _ = select.select([proc.stdout], [], [], remaining)
-                if not ready:
-                    die("codex app-server timed out waiting for initialize/skills/list/thread/start")
-                line = proc.stdout.readline()
-                if not line:
-                    break
+            timed_out = False
+            pipe_err = None
+            try:
+                payload = "".join(json.dumps(req) + "\n" for req in (
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                     "params": {"clientInfo": {"name": "kru-codex-check", "version": "1.0"}}},
+                    {"jsonrpc": "2.0", "method": "initialized", "params": {}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "skills/list",
+                     "params": {"cwds": [str(tmp)], "forceReload": True}},
+                    {"jsonrpc": "2.0", "id": 3, "method": "thread/start",
+                     "params": {"cwd": str(tmp), "ephemeral": True}},
+                )).encode("utf-8")
                 try:
-                    msg = json.loads(line)
-                except ValueError:
-                    continue
-                if "id" in msg:
-                    seen[msg["id"]] = msg
+                    proc.stdin.write(payload)
+                    proc.stdin.flush()
+                except BrokenPipeError as e:
+                    pipe_err = str(e)
+                fd = proc.stdout.fileno()
+                buf = bytearray()
+                deadline = time.monotonic() + 20.0
+                while len(seen) < 3 and pipe_err is None:
+                    while b"\n" in buf:
+                        raw_line, _, rest = buf.partition(b"\n")
+                        buf = bytearray(rest)
+                        try:
+                            msg = json.loads(raw_line.decode("utf-8", errors="replace"))
+                        except ValueError:
+                            continue
+                        if isinstance(msg, dict) and "id" in msg:
+                            seen[msg["id"]] = msg
+                            if len(seen) >= 3:
+                                break
                     if len(seen) >= 3:
                         break
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        for rid, name in ((1, "initialize"), (2, "skills/list"), (3, "thread/start")):
-            if rid not in seen or "error" in seen[rid]:
-                die(f"codex app-server {name} failed: {seen.get(rid)}")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        break
+                    ready, _, _ = select.select([fd], [], [], remaining)
+                    if not ready:
+                        timed_out = True
+                        break
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            err_file.seek(0)
+            stderr_tail = err_file.read().decode("utf-8", errors="replace").strip()[-400:]
+            if timed_out:
+                extra = f" (stderr: {stderr_tail})" if stderr_tail else ""
+                die(f"codex app-server timed out waiting for initialize/skills/list/thread/start{extra}")
+            if pipe_err is not None:
+                extra = f" (stderr: {stderr_tail})" if stderr_tail else ""
+                die(f"codex app-server closed stdin early: {pipe_err}{extra}")
+            for rid, name in ((1, "initialize"), (2, "skills/list"), (3, "thread/start")):
+                if rid not in seen or "error" in seen[rid]:
+                    extra = f" (stderr: {stderr_tail})" if stderr_tail else ""
+                    die(f"codex app-server {name} failed: {seen.get(rid)}{extra}")
         entries = seen[2].get("result", {}).get("data", [])
         skill_errors = [e for d in entries for e in d.get("errors", [])]
         if skill_errors:
@@ -928,6 +956,8 @@ def main(argv):
     elif len(pos) == 2 and pos[0] == "--live-check" and pos[1] and not pos[1].startswith("-"):
         live_check(pos[1])
     elif len(pos) == 1 and pos[0] == "--verify":
+        if os.environ.get("CODEX_BIN", "").strip() and not find_codex():
+            die(f"CODEX_BIN is set but not executable: {os.environ['CODEX_BIN']!r}")
         tmp = tempfile.mkdtemp()
         codex = find_codex()
         try:

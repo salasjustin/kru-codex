@@ -327,5 +327,28 @@ report "stop pushes what changed" "$ok" "exit $code [$out]"
 run PreToolUse not-a-hook "$(edit_call z1)"
 report "an unknown hook is a no-op" "$([ "$code" -eq 0 ] && [ -z "$out" ] && [ -z "$err" ] && echo true || echo false)" "exit $code [$out] [$err]"
 
+# rewritten stderr keeps a trailing newline
+prompt nl1 "go"
+raw_err="$sandbox/raw_err"
+(cd "$cwd" && printf '%s' "$(edit_call nl1)" | env -u KRU_HOME -u KRU_NO_LEAD_GATE -u CLAUDE_PLUGIN_ROOT -u PLUGIN_ROOT \
+  HOME="$home" bash "$adapter" PreToolUse require-lead "$root" >/dev/null 2>"$raw_err")
+ok=false
+[ -s "$raw_err" ] && [ "$(tail -c 1 "$raw_err" | wc -l | tr -d ' ')" = "1" ] && ok=true
+report "rewritten hook stderr ends with a newline" "$ok" "missing trailing newline"
+
+# systemMessage and generic /kru:<skill> rewrite (keeping URLs untouched)
+fake_root="$sandbox/fake-root"
+mkdir -p "$fake_root/hooks" "$fake_root/scripts"
+cp "$adapter" "$fake_root/hooks/codex-adapter.sh"
+cp "$root/scripts/kru-store.sh" "$fake_root/scripts/kru-store.sh"
+cat > "$fake_root/hooks/sysmsg.sh" <<'SH'
+#!/bin/bash
+jq -n '{systemMessage: "Run /kru:setup or see https://example.com/kru:keep (plain read-only Bash commands)."}'
+SH
+chmod +x "$fake_root/hooks/sysmsg.sh"
+out=$(cd "$cwd" && printf '%s' "$(start sm1)" | HOME="$home" bash "$fake_root/hooks/codex-adapter.sh" SessionStart sysmsg "$fake_root")
+printf '%s' "$out" | jq -e '.systemMessage | contains("$kru:setup") and contains("https://example.com/kru:keep") and contains("exec_command") and (contains("/kru:setup") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "adapter rewrites systemMessage and generic /kru:<skill> without touching URLs" "$ok" "[$out]"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
