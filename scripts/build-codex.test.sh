@@ -345,6 +345,13 @@ check "a refused install over an earlier one leaves the plugin, the roles and a 
 # exit codes: 0 done, 1 failed, 64 usage
 help=$(bash "$build" --help 2>"$sandbox/helperr"); c=$?
 check "--help prints the usage to stdout and exits 0" '[ "$c" -eq 0 ] && printf "%s" "$help" | grep -q "^usage:" && [ ! -s "$sandbox/helperr" ]' "exit $c"
+check "--help is Codex-only and does not mention --target, fx or agy" '! printf "%s" "$help" | grep -Eq -- "--target|--fx-home|\bfx\b|\bagy\b"' "$help"
+bash "$build" --target agy "$sandbox/t" >/dev/null 2>&1; c=$?
+check "--target agy exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --target fx "$sandbox/t" >/dev/null 2>&1; c=$?
+check "--target fx exits 64" '[ "$c" -eq 64 ]' "exit $c"
+bash "$build" --fx-home "$sandbox/t" >/dev/null 2>&1; c=$?
+check "--fx-home exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" --nope >/dev/null 2>&1; c=$?
 check "a bad flag exits 64" '[ "$c" -eq 64 ]' "exit $c"
 bash "$build" >/dev/null 2>&1; c=$?
