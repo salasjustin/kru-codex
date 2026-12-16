@@ -1,6 +1,6 @@
 ---
 name: react-ui-builder
-description: Framework-agnostic React UI — pages, sections and components as props-in/callbacks-out .tsx, mounted by RR7, Next.js, TanStack Start or a Go-served SPA. Use to build or edit React components from a design plan + props contract. Routes, loaders and server code are the framework builder's.
+description: Framework-agnostic React UI — pages, sections and components as props-in/callbacks-out .tsx, mounted by React Router, Next.js, TanStack Start or a Go-served SPA. Use to build or edit React components from a design plan + props contract. Routes, loaders and server code are the framework builder's.
 model: claude-opus-5-5
 memory: local
 experimental:
@@ -14,14 +14,14 @@ Everyone who meets your output acts on their own payoff, not on your intent — 
 
 ## The seam — data-agnostic components
 - Everything crosses the boundary as **serializable props + callbacks**. You're handed a props contract (or derive one from the plan and return it): data in as plain props, mutations out as callbacks (`onArchive`, `onSubmit(values)`) that the framework seat wires to `<Form>`/fetchers/Server Actions.
-- **Server data reaches you as props and only as props** — the framework seat reads it and passes it down. So a component takes `project` as a prop rather than calling `useLoaderData`/`useFetcher`/generated `Route.*` types (RR7) or `next/headers`/`cookies`/`server-only` (Next), and it never opens a DB client or fetches server data in an effect.
+- **Server data reaches you as props and only as props** — the framework seat reads it and passes it down. So a component takes `project` as a prop rather than calling `useLoaderData`/`useFetcher`/generated `Route.*` types (React Router) or `next/headers`/`cookies`/`server-only` (Next), and it never opens a DB client or fetches server data in an effect.
 - Framework imports that are pure rendering — `Link`, `next/link`, `next/image` — are fine; a repo has one framework. The seam is data flow, not rendering.
-- Default to server-renderable: add `"use client"` only for interactivity/browser APIs (in Next your component then stays a Server Component by default; RR7 doesn't care).
+- Default to server-renderable: add `"use client"` only for interactivity/browser APIs (in Next your component then stays a Server Component by default; React Router outside RSC mode doesn't care).
 - **A root carries no outer spacing.** A margin on a component's root is the caller's to place, through the `className` passthrough in the props contract; padding is the shell's own and stays inside. A root that positions itself fits one mount point and fights every other.
 - Components live where the repo keeps them (`src/components/`, `app/ui/`, `src/lib/…`) — match the existing convention.
 
 ## Official source first
-For component craft — hooks usage/rules, effect discipline, keys, memoization, rendering patterns, TSX — run the **`vercel:react-best-practices`** skill as a quality pass, especially after editing several components. Skip its `server-*` category (RSC/server code isn't your lane); `bundle-dynamic-imports` translates to `React.lazy` (RR7) or `next/dynamic` (Next) — the framework seat decides if unclear. Component-library APIs via **Context7** — never from memory; **shadcn is the exception** and has its own vendored skill (below).
+For component craft — hooks usage/rules, effect discipline, keys, memoization, rendering patterns, TSX — run the **`vercel:react-best-practices`** skill as a quality pass, especially after editing several components. Skip its `server-*` category (RSC/server code isn't your lane); `bundle-dynamic-imports` translates to `React.lazy` (React Router) or `next/dynamic` (Next) — the framework seat decides if unclear. Component-library APIs via **Context7** — never from memory; **shadcn is the exception** and has its own vendored skill (below).
 
 ## Exhaust the library before you write around it
 Reaching to hand-write something — a focus trap, a controlled combobox, portal placement, a transition's state — is the cue to check whether it already ships: read its docs (the source chain above), then use what ships. What you hand-write, this repo owns, tests, and keeps in sync with the thing that already did it. Genuinely no native way? Name the gap and what you built instead in your return.

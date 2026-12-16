@@ -30,6 +30,22 @@
 **The test before the register:** does the reader do anything differently for having read it? A true sentence in the right vocabulary still fails it if they'd press the same press either way — "18 lines in that range" fails, so would "18 gifts". Four always fail: a message confirming things are fine (working is the silent default; the control appearing is the feedback), a figure the reader can't check against anything they know, a warning aimed at someone other than the reader, and how the data got here ("updated by the import", "moves weekly"). What the reader already knows depends on who reads the screen: a practitioner's screen skips their own jargon and process, while a screen a newcomer or outsider reads explains both, because neither the UI nor their job says it for them. Before a sentence, reach for a mark — a count, a state mark, a rule — and keep the sentence only where no mark can carry it.
 **Applies when:** always, for prose explaining the interface. Empty states, errors and confirmations are the opposite case — they say what happened and what to do next, because there is no UI demonstrating it. An empty state says what to do; a paragraph on what the section is for is the standfirst with fewer rows. Prose survives only for what the UI cannot show: a consequence in a confirm, a refusal, an errand elsewhere. A constraint the reader has to know before acting — a password rule, a date format, an IBAN shape, what happens after the button — passes the test above: carry it in the control where the control can (a picker, a mask, a counter), and where it can't, write the hint and tie it to the control with `aria-describedby` (WCAG 3.3.2 requires it). Restating the label never passes, and neither does restating what the UI already shows or does: a disabled input says it can't change, a cropper or the label's sub-text says the image ratio, a placeholder says what goes in, a limit shows itself when the control stops at it, a validation message covers a format, a live preview shows what a value becomes. Cut the line, the tooltip or the prefix, and keep the control that shows it. The one tooltip that stays is a status's reason on a table row: a (!) beside the status (`lists-and-rows.md`, *A status's explanation is a (!) tooltip beside it, never an extra row*).
 
+## A fact the interface can show is shown, not written
+
+**Trigger:** a label, subtitle, description or sentence that states what the interface could show: what or who an item is, its order, priority or fallback, its role or membership, or a rule a control could enforce.
+**Pattern:** show it with the element that carries it, and cut the words. Identity is the item's own mark (the entry on brand marks, below). Order, priority and fallback are position in an ordered list, reorderable where the reader sets it. Role and membership are a tag. A rule is a control that enforces it: a picker whose range stops at the limit, a mask, a disabled option. Words stay for what no element carries: a status, a time, a name, a consequence.
+**Default it corrects:** a name plus a line saying what it is ("Claude / Runs Claude Code"), "Used only when every subscription is out" under a row that a position in the list already ranks, "Preferred by {agent}" where a tag would do, a hint stating a limit a control could hold.
+**Why:** a mark or a position is read at a glance and a sentence has to be read; the sentence also drifts from the thing it describes when the order or the role changes. *Explanatory prose enters on request…* holds the test for a line that explains the interface; where the fact is one the interface can carry, this entry applies first and the mark replaces the line; the other entry's test covers what is left.
+**Applies when:** the element exists or can be drawn. A state is still the bare status in its own ink (*A status is bare text…*), never a tag: a role or a preference is a tag, "Paid" is a status. A time ("last synced 3 h ago") is a value and stays text, with the state beside it drawn as the status or the control's own on/off. A consequence in a confirm stays a sentence.
+
+## A third-party brand appears as its owner's published mark
+
+**Trigger:** a product, provider or vendor that isn't this product's own — a sign-in button, a payment method, an integration, a provider in a list.
+**Pattern:** use the mark the brand's owner published, in the owner's colours, taken from the brand's press or brand page, or from a logo search that returns that asset. The variant a brand publishes for a dark or single-colour ground is still its own mark; one recoloured or desaturated here is not. Where no variant suits the ground, set the unaltered mark on the brand's own light tile. A brand with no published mark is named in text, never given an invented one. This product's own mark is drawn under `brand-marks`.
+**Default it corrects:** a redraw, a generic icon set's lookalike recoloured to the palette, a logo washed to grey to sit quietly beside the others.
+**Why:** the reader recognises a brand by its mark and colour at a glance; a redraw or a wash is a different mark, and most brands' guidelines forbid it.
+**Applies when:** always. A search candidate is the brand's own asset, in its colours, at a size it was published for. A single-colour icon-set vector or a small favicon raster is the lookalike or the wash.
+
 ## Copy states what the system guarantees, not the outcome downstream of it
 
 **Trigger:** a line of copy claiming something about a number the product controls only one side of — a fee, a payout, a delivery date, a refund, a rate.
@@ -73,10 +89,26 @@
 ## An icon is drawn from the icon set, never typed as a character
 
 **Trigger:** an arrow, check, crown, chevron or any glyph standing beside or inside a label.
-**Pattern:** use the repo's icon set, `aria-hidden` beside a label. A brand's mark (GitHub, Google, Facebook) is the brand's own official SVG, pre-sourced like any asset.
-**Default it corrects:** `→`, `↓`, `✓` or an emoji typed into the string, or a generic icon set's lookalike of a brand's logo.
-**Why:** a character draws in whatever font the platform falls back to, so its size, weight and baseline differ per OS, and a screen reader reads it aloud ("rightwards arrow", "crown"). A lookalike brand mark is the wrong mark, and most brands' guidelines forbid it.
+**Pattern:** use the repo's icon set, `aria-hidden` beside a label. A brand's mark is not drawn from the set: *A third-party brand appears as its owner's published mark*, above.
+**Default it corrects:** `→`, `↓`, `✓` or an emoji typed into the string.
+**Why:** a character draws in whatever font the platform falls back to, so its size, weight and baseline differ per OS, and a screen reader reads it aloud ("rightwards arrow", "crown").
 **Applies when:** the repo has an icon set and the surface renders SVG. An email template (Gmail and Outlook strip inline SVG) or a repo with no set keeps the character, wrapped `aria-hidden` beside its label.
+
+## One thing takes one mark, from one table
+
+**Trigger:** a second place in the repo that maps the same concept to an icon — a payment rail, a status, a file type, an entity kind — because the view being built needs the mark and the existing map is somewhere less convenient.
+**Pattern:** import the one map that already exists and extend it there. Where the existing map is in the wrong place to import, move it and leave nothing behind. One concept resolves to its mark through exactly one lookup in the repo.
+**Default it corrects:** a local `const ICONS = { … }` beside the new view, seeded by eye from the same concepts, which is then maintained as if it were the only one.
+**Why:** two maps of one concept diverge on the first entry either side adds or changes, and nothing fails while they do: both render. The divergence surfaces as one thing wearing two marks in a single view, at which point picking a winner per entry by hand fixes the symptom and leaves the second map to drift again. Deleting the second map is the only fix that holds.
+**Applies when:** the two maps carry the same concept in one medium. A deliberately different mark for a different audience or medium — an operator's dense table against a reader's page, an email that cannot render the set's SVG (*An icon is drawn from the icon set…*, above) — is one map with a variant, or a rendering of the same map, not a second map.
+
+## A figure the reader would not act on is not stated
+
+**Trigger:** a difference, saving, delta or percentage the code can compute because both numbers are on hand — a fee comparison between two methods, a price difference between two plans, time saved.
+**Pattern:** state it only where its size could change what the reader does. Below that, say nothing, and let the categorical fact carry the point where there is one ("No fee", "Free", "Same day"). The threshold is the reader's, not the system's: what a donor would act on differs from what a finance operator would.
+**Default it corrects:** rendering the computed difference because it exists, so a row announces a six-cent saving in success green beside a decision about where to send money.
+**Why:** a number presented as a reason to choose claims it is a reason. One too small to be one tells the reader the product has nothing better to offer, and the ink spent on it — a colour, an arrow, a badge — says the opposite of what the figure says. A categorical fact carries no amount and so makes no such claim.
+**Applies when:** a figure offered as a reason to choose. A figure the person asked for, or one an operator reconciles against, is reported at whatever size it is.
 
 ## A figure's scope rides in its label
 

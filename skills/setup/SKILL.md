@@ -53,7 +53,7 @@ before this step writes anything: step 4 overwrites the stamp, and step 6's repo
 | `screens` | whether this repo renders UI, and what starts its dev server | the screen passes and the PM's design-spec gate |
 | `uncovered` | the source tree read against the seats the rows above named — every stack and path none of them owns | a nearby seat pressed into a stack it doesn't own |
 | `test` | the runner, its command, and **what a run costs** | rediscovering the repo's testing conventions |
-| `verify` | typecheck and lint commands | the behavior gate's generic form |
+| `verify` | typecheck and lint commands (`vp check` in a `vite-plus` repo, whose `vite.config.ts` `lint`/`fmt`/`staged` blocks and `.vite-hooks/` are then its config and hooks) | the behavior gate's generic form |
 | `mcp` | `claude mcp list` and `claude plugin list`, against the seats the rows above named and their **`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`** rows | a seat reaching mid-run for a server this repo never enabled, and a dispatch spent finding that out |
 
 **Cost is a field.** A runner that spawns a browser per test file, a suite that takes ten minutes, a
@@ -67,26 +67,7 @@ bound on the file count.
 Prefer a **project seat** over a plugin seat wherever the two overlap: a repo that wrote its own skill
 for its own subsystem knows something the plugin does not.
 
-**What the repo knows that a skill lacks goes upstream.** The derivation reads the repo's own testing
-docs, configs and `.claude/skills/*`; where one carries a recipe a plugin skill would need in the next
-repo too — a `vitest` gotcha `skills/vitest/` has no row for, a runner cost the skill doesn't state, a
-convention its docs are silent on — append it to the file `bash "${CLAUDE_PLUGIN_ROOT}/scripts/kru-store.sh" path inbox` names, in
-`${CLAUDE_PLUGIN_ROOT}/PREFERENCES.md`'s line format: lane `[code]`, source `setup`, citing the repo
-file it came from. The sheet still cites the fact for this repo (*The line between the plugin and the
-repo*, below).
-
-**A repo a major behind a skill gets a todo.** Each skill the `skills` field names carries its pin on
-the *Reproduced on* line beneath its frontmatter — the packages before its `with` are the claims, the
-ones after are context. Where the lockfile resolves one of those packages a major below the pin, the
-skill is coaching code the repo can't run, so the upgrade is a want: append it to the file
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/kru-store.sh" path todos` names, `discovered`, `plan: —`, value
-`~3`, urgency `~2`, effort `~3` per major behind (cap `~5`), one sub-bullet citing the skill's pin line, the
-lockfile entry, and the skill's `reference/migration.md` when it has one. A line already there naming
-the package is the want, filed — leave it.
-
-**Every other outdated dependency gets a todo too** — `pnpm outdated` (or the stack's equivalent)
-names them. Patch and minor bumps file as one catch-up line; each remaining major files as its own,
-same fields as above minus the skill pin. The lockfile is the evidence either way.
+**`${CLAUDE_PLUGIN_ROOT}/skills/setup/references/upstream-and-todos.md`** holds the lockfile-vs-pin comparison, the `pnpm outdated` run, and the inbox and todo lines with their fields. Open it when you run the derivation, before Completion.
 
 Completion: every field carries a value with its derivation, or is absent — because this repo has no
 answer for it, or because the repo's own docs already are the answer (step 2); every repo-held recipe a
@@ -129,30 +110,7 @@ and their one switch is `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in `~/.claude/settings
 `env`; unset, hand the user the line `${CLAUDE_PLUGIN_ROOT}/hooks/check-task-tools.sh` prints — it
 lands on their next restart.
 
-Three that fail with no error:
-
-- **The name is the namespace.** Several seats name `mcp__context7__resolve-library-id` /
-  `query-docs` in their own tool lists, so Context7 has to be registered under the bare name
-  `context7` (user scope, http `https://mcp.context7.com/mcp`). The official plugin namespaces it to
-  `mcp__plugin_context7_context7__*` and the claude.ai connector to `mcp__claude_ai_Context7__*` —
-  either leaves those seats holding entries that resolve to nothing. The Svelte seats name
-  `mcp__svelte__*` the same way, and the `svelte@svelte` plugin namespaces its server to
-  `mcp__plugin_svelte_svelte__*` — a Svelte repo registers a bare `svelte` entry in its `.mcp.json`
-  (http `https://mcp.svelte.dev/mcp`).
-- **A permission allowlist entry is coupled to that same prefix.** Moving a server between plugin,
-  connector and local scope dead-letters every rule naming it: the rule stops matching, nothing
-  errors, and the user is re-prompted forever. Re-point the allowlist in the same change that moves
-  the server, never after.
-- **A language server is not its compiler.** `typescript-lsp@claude-plugins-official` declares
-  `lspServers` and ships no binary, so it stays inert until `typescript-language-server` is on PATH.
-  Verify with an `initialize` handshake — `--version` answers from the compiler and tells you
-  nothing about the server. Where a global TypeScript feeds it, pin `typescript@6`: bare `latest`
-  resolves to 7.x, the native port, whose `lib/` carries no `tsserver.js`, leaving the stale
-  `tsserver` shim on PATH and the LSP nothing to drive. Project-local TypeScript, which the language
-  server prefers, is unaffected.
-
-Where an http remote and a stdio `npx -y <pkg>@latest` serve the same server, take the remote — the
-stdio form spawns a process per session and re-resolves `@latest` on every start.
+**`${CLAUDE_PLUGIN_ROOT}/skills/setup/references/mcp-wiring.md`** holds the three wirings that fail with no error — the bare server name a seat's tool list resolves, the allowlist entry tied to that prefix, the language server that ships no binary — and which transport to take. Open it before you register, move or enable a server or plugin.
 
 Completion: every seat the derivation named can reach the source its row names, or the user has been
 told which one it can't and what enabling it would cost.
@@ -161,79 +119,7 @@ told which one it can't and what enabling it would cost.
 Two sets of actions repeat in every project, and each prompts until something grants it — with no
 error and no log line, so the gap survives by being answered rather than noticed.
 
-**The store, once, at user scope.** The cross-project root is reached from every engagement — the
-case the scope rule above reserves, not an instance of the habit it warns about. Run
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/kru-store.sh" home` and write the grants against **what it prints**. In `~/.claude/settings.json`:
-
-The rows spell the default root; substitute what `home` printed when it differs.
-
-| grant | covers |
-|---|---|
-| `"additionalDirectories": ["~/.kru"]` | reads outside the working dir; under `acceptEdits` it also auto-approves `mkdir`/`touch`/`rm`/`mv`/`cp` there |
-| `Read(~/.kru/**)` · `Edit(~/.kru/**)` (covers Write too) | a todo appended, a defect file written, a brief rewritten |
-| `Bash(rm <home>/.kru/management/*/issues/*)` | the deletion the contract *mandates* — the defect file a landed fix closes (`skills/lead/references/reconcile.md`) |
-
-Two things decide whether those last rules ever fire:
-
-- **A Bash rule matches the command text, not the file it resolves to.** `planner` and
-  `dispatch-auditor` carry no `Write` tool, so every store write of theirs is a shell command — and
-  the rule has to be written in the form the seat actually types. Expand `<home>`: `~` in a Bash rule
-  matches a literal tilde, and a seat writing an absolute path walks straight past it.
-- **Write the rules against the root the resolver prints** — a grant against a path the files left
-  silently covers nothing. `TRACKER.md` carries why that path and no other, and
-  `${CLAUDE_PLUGIN_ROOT}/references/store.md` carries the surfaces that move it.
-- **A cloud session reads none of this.** User settings stay on the machine, so on that surface the
-  same grants go in the repo's own `.claude/settings.json` — and the project half needs none of
-  them, because the resolver puts it inside the clone, where the working-dir grant already reaches.
-  With a store repo set (below), the project half lives under the home on the vm too, so the grants
-  cover it there.
-
-**The store repo, when the user runs cloud sessions.** A cloud vm's home dies with the session, so
-preferences, plans and the seats' repo memory only survive it through `KRU_STORE_REPO` — a private
-repo the user owns, which `hooks/store-sync.sh` keeps the home synced to. It takes two halves,
-because a cloud session reads no user settings (above): the cloud session's own environment
-variables carry it on the vm, and on this machine either the plugin's *Store repo* option
-(`claude plugin configure kru`) or `~/.claude/settings.json` → `env` carries it, so both ends sync
-one store. Check both. Unset in both and the user runs cloud sessions: offer it. On a yes, add
-`"KRU_STORE_REPO": "<owner>/<store-repo>"` to that `env`, and tell the user to set the same
-variable in their cloud sessions' environment variables. The session reaches a private store only
-when the user attaches it to the session, and store-sync clones it at session start.
-
-`KRU_NO_STORE_SYNC=1` turns the sync off for one session. The mechanics and the merge rules:
-`${CLAUDE_PLUGIN_ROOT}/references/store.md` → *The store repo*.
-
-**The repo's gates, per repo, at project-local scope.** Step 1 derived `test` and `verify`, and each
-of those commands prompts on first use in each repo. They go in `.claude/settings.local.json` — the
-gates run on this machine, not a teammate's. **Narrow to the commands the sheet names**:
-`Bash(pnpm test:*)` grants the suite, `Bash(pnpm:*)` grants the install and the publish with it. The
-settings file is the record, so no sheet field states it — a `CLAUDE.md` line would be the cache bar
-3 rejects.
-
-**The gate before every commit, as the repo's `verify` skill.** Claude Code runs a project skill
-named `verify` right before a commit (2.1.286; docs-only and tests-only commits skip it), so the
-sheet's `verify` line becomes `.claude/skills/verify/SKILL.md` — the gate then runs in every session,
-lead or not. Write it when the sheet has a `verify` line and no `.claude/skills/verify/` exists; one
-the repo already has is a project seat, left as it is. The body is the line's commands and nothing
-else — the `test` line stays out, since a suite per commit is the cost the sheet's `test` bound exists
-to price:
-
-```markdown
----
-name: verify
-description: Typecheck and lint this repo before a commit. Written by `skills/setup/SKILL.md` from the sheet's `verify` line.
----
-
-Run from the repo root: `<the sheet's verify commands>`. Red → fix it before the commit; the commit waits.
-```
-
-A re-run rewrites the body when the sheet's `verify` line changed and the file still carries that
-description; an edited description means the repo owns it now.
-
-**The seats' repo memory, ignored.** The seats carrying `memory: local` write what they learn
-about this repo to `.claude/agent-memory-local/<seat>/` — the scope the harness defines as
-per-machine and kept out of version control, and the repo's `.gitignore` is what keeps it out. Add
-`.claude/agent-memory-local/` to it when no line already covers the path (`git check-ignore -q
-.claude/agent-memory-local/x` answers that), so the first `git add -A` after a build leaves it behind.
+**`${CLAUDE_PLUGIN_ROOT}/skills/setup/references/grants.md`** holds the store grants at user scope (`additionalDirectories`, `Read`/`Edit`, the Bash `rm` rule), the cloud-session and `KRU_STORE_REPO` halves, the repo's gate commands in `.claude/settings.local.json`, the project `verify` skill's template, and the `.gitignore` line for `.claude/agent-memory-local/`. Open it before you write a grant, the `verify` skill or the `.gitignore` line.
 
 Completion: every grant traces to evidence the derivation already produced, the `verify` skill
 matches the sheet's line, is the repo's own or is named as a gap for step 6, the memory path is
@@ -241,8 +127,8 @@ ignored or named as a gap for step 6, and the report names what the team may now
 
 ### 1e. Encode what the seats would otherwise be told — *full run*
 **`${CLAUDE_PLUGIN_ROOT}/references/lint-rules.md`** is the catalog of seat rules a check can hold. Take the rows whose stack
-step 1 found, diff each against the repo's own config (`biome.json` rules and `plugins`, the
-`tsconfig`, `pyproject.toml`'s `[tool.ruff]`/`[tool.mypy]`, `.golangci.yml`, `vite.config.ts`'s `sveltekit({...})`),
+step 1 found, diff each against the repo's own config (`biome.json` rules and `plugins`, or the `lint`
+block of a Vite+ `vite.config.ts`, the `tsconfig`, `pyproject.toml`'s `[tool.ruff]`/`[tool.mypy]`, `.golangci.yml`, `vite.config.ts`'s `sveltekit({...})`),
 and file each unwired row as a slice for its owner — a lint rule is the team's call, not the
 user's, and setup's part ends at the filing. The report counts them in one clause.
 

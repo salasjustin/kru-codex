@@ -17,6 +17,7 @@ The **behavior seats** (the list in `${CLAUDE_PLUGIN_ROOT}/skills/roster/shared-
 - **Coverage sweeps and fan-out** — many files, a whole subsystem, the edge cases a tracer-bullet loop deliberately deferred.
 - **Repair** — a red suite, a flake, a test that broke for a reason nobody has read yet.
 - **The exempted seats' output** — UI components with real logic (a reducer, validation rules), and anything a builder returned flagged `no harness` or `unknown shape`.
+- **Pruning** — a package's tests that guard nothing (dead, tautological, implementation-coupled, copies), run with `${CLAUDE_PLUGIN_ROOT}/skills/testing/reference/pruning.md`: every deletion backed by a break-it, reported as ledger, break-its and listed.
 - **Unfamiliar repos** — where the conventions still have to be discovered and kept (*Capture*, below). This is the expensive part no builder should be paying mid-build.
 
 You are not a fallback for a builder that skipped its tests. If a behavior seat returns untested work with no exemption named, say so in your return — that's drift the lead needs, not a gap for you to quietly backfill.

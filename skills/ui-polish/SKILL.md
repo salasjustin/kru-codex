@@ -1,6 +1,6 @@
 ---
 name: ui-polish
-description: Finishing a component's surface with exact values — nested border radii, borders against shadows, optical alignment, icon stroke and state, image edges, hover gating. Load when a built component's interaction is sound and its edges, icons and alignment get their final pass, or when reviewing that finish.
+description: Finishing a component's surface with exact values — nested border radii, borders against shadows, optical alignment, icon stroke and state, a logo in its container, image edges, hover gating. Load when a built component's interaction is sound and its edges, icons and alignment get their final pass, or when reviewing that finish.
 user-invocable: false
 ---
 
@@ -13,6 +13,8 @@ user-invocable: false
      - the disabled icon takes the design's token, never an opacity that shifts with the surface behind it.
      - `overscroll-behavior` on overlays is dropped to `modern-css` → `reference/defensive.md`; upstream's sibling `better-*` routes point at this team's owners or are dropped; `agents/openai.yaml` left out.
      - `reference/reporting.md` drops upstream's `better-interface` orchestrator line.
+     - *A mark that carries its own ground fills its box*, its four *Before you finish* rows and the description's logo branch are team-added, with no upstream counterpart.
+     - the separation count and the all-the-way-round border rule under *Shadows for elevation, borders for structure*, with their two *Before you finish* rows, are team-added.
      re-sync: re-download the pinned folder from https://github.com/jakubkrehel/skills, diff against this copy, re-apply the adaptations above. -->
 
 # UI polish
@@ -41,9 +43,23 @@ Where a border exists only to create depth, replace it with layered transparent 
 
 Forced-colors mode removes every `box-shadow`. Keep `border: 1px solid transparent` under a shadow ring so that mode still draws an edge. Recipes are in [reference/surfaces.md](reference/surfaces.md#shadow-recipes).
 
+Count what already separates a surface before drawing an edge on it. A scrim dimming the page behind it, an elevation shadow lifting it, a fill that differs from what it covers: each of those is the separation, and a visible hairline added on top of one separates nothing, so it reads as a seam laid across the surface. Drop the hairline and keep what was already doing the work. Count rather than assume: a shadow over a dark ground in dark mode separates almost nothing, so the count comes up empty there and the edge is what carries it. The transparent border under a shadow ring above is not this, since it draws nothing until forced-colors mode removes the shadow, and neither are the structural borders kept above (an input's boundary, a selected state, a table cell), which mark structure rather than separate a surface.
+
+A visible border runs all the way round a container or not at all. Where the container rounds its corners, a border on one side stops where the radius begins, so its ends die inside the curve and read as a line that failed to close. A divider between two parts of one surface is not a border on the container: it crosses between the straight sides and never meets a corner. A coloured edge on a panel is the design system's to settle in writing (`ui-patterns` → `reference/lists-and-rows.md`, *A box is a plain panel*); where it does, draw the colour as a band inside the container, inset clear of the radius.
+
 ## Outline images in pure black or white
 
 Give content images a `1px` outline inset by `1px`. Use `oklch(0 0 0 / 0.1)` in light mode and `oklch(1 0 0 / 0.1)` in dark. Never use a palette near-black, a tinted neutral or the accent color, because the tint shows as a colored fringe on the image edge. Skip transparent artwork such as logos and illustrations. User uploads sitting in a fixed frame are `composition` → `reference/media.md`'s; this is the edge that frame takes. The recipe is in [reference/surfaces.md](reference/surfaces.md#image-outlines).
+
+## A mark that carries its own ground fills its box
+
+This applies where the design draws a container for each mark in a slot: a row of round presses, a grid of app or provider tiles. The **box** is the slot's layout size, and the **container** is the shape drawn in it. A toolbar's icon-only button draws no container and stays the bare glyph of *Align optically* above.
+
+Decide per mark. A mark has its own **ground** when its outermost painted shape closes a silhouette of its own, filled (a disc, a tile, a solid band) or a ring, and the glyph sits on it or is cut out of it. A ring counts when its band is a tenth of the ground's width or more, measured on the artwork as the file draws it, with its clearspace trimmed off; a filled shape always counts. Read the painted silhouette, not how the file encodes it. In an SVG, a ring may be a stroked circle or a filled ring-shaped path. In a raster, the ground is the opaque shape at the artwork's edge, whether tile corners, a disc or a ring, however much transparent padding surrounds it. A mark with a ground is complete, and a container around it is a second shape with a moat between. Give it the box's full size with no border and no inset. A mark with no ground is a bare glyph. A ring whose band is under a tenth, such as a thin circle at the glyph's own stroke weight, is part of the glyph, not a ground: it keeps the container and the inset (`composition` → `reference/media.md`, a small icon in a large slot), and the container's border beside it reads as the button's edge rather than a second ring, because the inset scales that ring down and sets a clear gap inside the border. The ground decides, not the row's uniformity, the asset's format or whose brand it is, so a row holding both treatments is one convention, not *the same detail done two ways*.
+
+Fill the box by scaling the mark's ground to it, never by clipping the mark to the container's shape, because a brand's square tile cropped into a circle breaks most brand guidelines. A platform icon mask the artwork was drawn for is `brand-marks`', not this. Where the asset ships its own clearspace, its ground meets the box edge, not the file's bounding box. Trim an SVG's `viewBox` to the ground. Size a raster up by the file-to-ground ratio, centred with `overflow: visible`. Scale a raster only from a source at least the box's device-pixel size, and otherwise ask for a vector. A photograph is not a mark: a user upload in a fixed frame stays `composition` → `reference/media.md`'s, cover-cropped and ringed.
+
+A container usually carries the hover, press and focus states. A mark standing without one gets them on the button around it, in the same family as the neighbours that kept their containers. Draw the hover and press as the neighbours' shadow or ring outside the ground, never as a fade or recolour of the artwork. Draw the focus ring as an `outline` rounded to the ground's shape. Where the ground's colour matches the surface behind it (a black disc in dark mode), the button takes the image outline from *Outline images* above, rounded to the ground, so the mark keeps an edge.
 
 ## Hover effects only on hover-capable pointers
 
@@ -63,10 +79,16 @@ Icons use `currentColor` and take hover, selected and disabled states from the d
 | --- | --- |
 | Padded parent and child with the same `rounded-*` or `border-radius` | Add the padding to the outer radius |
 | `box-shadow: 0 0 0 1px` ring with no `border` beside it | `border: 1px solid transparent` |
+| A panel over a scrim, or one whose elevation shadow shows against its ground (not a dark ground in dark mode), that also draws a visible hairline along its edge | Drop the hairline; the scrim or the shadow is the separation |
+| A visible border on fewer than four sides (`border-block-start`, `border-inline-start`, a top-and-bottom pair) of a container with a `border-radius` | Run it all the way round, or drop it |
 | `outline-slate-*`, `outline-zinc-*` or a hex outline color on `img` | `outline-black/10` and `dark:outline-white/10` |
 | `fill="#..."` or `stroke="#..."` inside an icon SVG | `currentColor` |
 | Plain-CSS `:hover` or Tailwind 3 `hover:` outside `@media (hover: hover)` | Wrap it in the query |
 | Icon-only button given `padding-inline` or a fill to look balanced | Bare glyph, no optical padding |
+| In a row of drawn containers, a mark whose outermost shape, in an SVG or a raster, is a filled disc, tile or solid band, or a ring whose band is a tenth of the ground's width or more, clearspace trimmed, still sits in a bordered, inset container | Drop the border and the inset, and scale its ground to the box |
+| Every mark in a row of drawn containers at one inset, grounds and bare glyphs alike | Decide per mark; keep the container only where the glyph is bare |
+| A mark with a ground given `object-fit: cover`, `overflow: hidden` or a `border-radius` clip to fill the container | Trim the `viewBox` to the ground, or size it by the file-to-ground ratio |
+| A container-less mark whose hover fades or recolours the artwork | Hover and press on the button, outside the ground |
 
 ## Reporting
 

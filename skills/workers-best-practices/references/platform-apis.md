@@ -11,7 +11,7 @@ Use the project's installed and generated types to check affected handlers and b
 
 - Every binding must have a specific type. Flag `any`, `unknown`, `object`, or `Record<string, unknown>` on bindings.
 - Binding types that accept generic parameters (Durable Object namespaces, Queues, Service bindings for RPC) must include them. Read the type definition to confirm which types are generic.
-- Use the project's generated binding types; see [configuration guidance](configuration.md#generate-binding-types-with-wrangler-types).
+- Use the project's generated binding types; see [configuration guidance](configuration.md#generate-binding-types-from-config).
 
 ### Handler and class signatures
 

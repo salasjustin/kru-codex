@@ -1,5 +1,7 @@
 # Smart Placement API
 
+> **Wrangler form.** This page's examples use Wrangler. In a `cf` project set `worker.placement` in `cloudflare.config.ts`, and use `cf dev`, `cf deploy`, and `cf observability tail --worker <NAME>`; see the `cf` skill's command and config map. Do not add a Wrangler configuration file.
+
 ## Placement Status API
 
 Query Worker placement status via Cloudflare API:

@@ -20,7 +20,7 @@ Cloudflare docs: https://developers.cloudflare.com/agents/index.md
 |-------|----------|---------|
 | Getting started | [Quick start](https://developers.cloudflare.com/agents/getting-started/quick-start/index.md) | First agent, project setup |
 | Adding to existing project | [Add to existing project](https://developers.cloudflare.com/agents/getting-started/add-to-existing-project/index.md) | Install into existing Workers app |
-| Configuration | [Configuration](https://developers.cloudflare.com/agents/runtime/operations/configuration/index.md) | `wrangler.jsonc`, bindings, assets, deployment |
+| Configuration | [Configuration](https://developers.cloudflare.com/agents/runtime/operations/configuration/index.md) | bindings, config, assets, deployment |
 | Agent class | [Agents API](https://developers.cloudflare.com/agents/runtime/agents-api/index.md) | Agent lifecycle, patterns, pitfalls |
 | State | [Store and sync state](https://developers.cloudflare.com/agents/runtime/lifecycle/state/index.md) | `setState`, `validateStateChange`, persistence |
 | Routing | [Routing](https://developers.cloudflare.com/agents/runtime/communication/routing/index.md) | URL patterns, `routeAgentRequest` |
@@ -91,7 +91,10 @@ For chat agents:
 npm install agents @cloudflare/ai-chat ai @ai-sdk/react
 ```
 
-## Wrangler Configuration
+## Worker Configuration
+
+> **Config form.** Examples here use the Wrangler form. In a `cf` project the same bindings go under `worker.env` in `cloudflare.config.ts` with the matching `bindings` builder (Durable Object exports under `worker.exports`); use `cf dev`, `cf build`, `cf deploy` and the Vite+ `vp` scripts, and do not add a Wrangler file. See the `cf` skill's command and config map.
+
 
 ```jsonc
 {
@@ -181,7 +184,7 @@ Read [client-sdk.md](references/client-sdk.md) for client selection and current 
 - **[references/state-scheduling.md](references/state-scheduling.md)** — State persistence, scheduling, SQL
 - **[references/callable.md](references/callable.md)** — RPC methods, streaming, timeouts
 - **[references/routing.md](references/routing.md)** — URL patterns, custom routing, `getAgentByName`
-- **[references/configuration.md](references/configuration.md)** — Wrangler config, bindings, Vite setup
+- **[references/configuration.md](references/configuration.md)** — worker config, bindings, Vite setup
 
 ### Chat & Streaming
 - **[references/streaming-chat.md](references/streaming-chat.md)** — AIChatAgent, resumable streams, tools

@@ -316,7 +316,7 @@ async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response
 
 Runs tests inside the Workers runtime with real bindings. Catches issues that Node.js-based tests miss.
 
-**Known pitfall**: the Vitest pool auto-injects `nodejs_compat`, so tests pass even if your wrangler config is missing the flag. Always confirm your `wrangler.jsonc` includes `nodejs_compat` if your code depends on Node.js built-ins.
+**Known pitfall**: the Vitest pool auto-injects `nodejs_compat`, so tests pass even if your project config is missing the flag. Always confirm your `cloudflare.config.ts` (or `wrangler.jsonc`) includes `nodejs_compat` if your code depends on Node.js built-ins.
 
 **Check**: test setup uses `@cloudflare/vitest-pool-workers`. Tests cover nullable returns (e.g., KV `.get()` returning `null`).
 

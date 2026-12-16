@@ -202,6 +202,14 @@ The held state is `aria-disabled` and the handler ignores the press. `disabled` 
 **Why:** a mark is read before the word, and a native `<option>` cannot draw one.
 **Applies when:** the options have real marks to show. A list of plain words keeps the native select.
 
+## A choice of one is not a choice, and draws no chooser
+
+**Trigger:** a picker, select, radio group, accordion or framed box that resolves to exactly one option at the moment it renders — one payment rail offered, one shipping method available, one account to post from.
+**Pattern:** draw that option's own contents where the chooser would have stood: no row head naming it, no collapsed state to open, no frame around it. Where the option carries fields of its own, they sit directly under the step's own heading. Where it needs no input of its own, the step is the sentence that states it and nothing else. A chooser returns once a second option can appear.
+**Default it corrects:** rendering the chooser component anyway because the data arrives as a list, so a list of one keeps its head, its disclosure and its border, and the option's name prints twice — once in the head and once inside.
+**Why:** a chooser is a promise of a decision. One that opens onto a single option spends a press and a scan on a decision that was never available, and the reader looks for the alternative they were implicitly told exists. The doubled name then reads as two different things.
+**Applies when:** the count is one at render. A list that can gain options while the person watches keeps the chooser.
+
 ## Two actions are two buttons, and the done one goes
 
 **Trigger:** a step that ends in one of two outcomes — Mark paid or Skip payment — drawn as tabs or a segmented control.
