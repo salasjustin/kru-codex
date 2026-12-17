@@ -85,7 +85,7 @@ Codex roles [inherit](https://developers.openai.com/codex/subagents/) the parent
 
 - A seat's tool list does not carry over; the review seats get a read-only sandbox instead.
 - kru's plugin settings screen has no counterpart: export the same `KRU_*` variables instead.
-- `skills/setup` writes the repo sheet to `.claude/CLAUDE.md`, which Codex does not auto-load; skills that read it still read that path.
+- `skills/setup` writes the repo sheet to `.agents/rules/kru.md` and repo skills to `.agents/skills/` (with a pointer in `AGENTS.md`, thin `.claude/` entry pointers, and optional `.codex/config.toml` only when needed). Because Codex auto-loads `AGENTS.md` and `.agents/skills/` but not `.agents/rules/*.md` or `.claude/CLAUDE.md`, `$kru:lead` Step 0 reads `.agents/rules/kru.md` (or legacy `.claude/CLAUDE.md`) explicitly and passes relevant repo doc and skill paths to subagents.
 
 ## Keeping up with kru
 

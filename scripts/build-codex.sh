@@ -111,6 +111,8 @@ REWORDS = {
     "skills/setup/references/grants.md": [
         ("either the plugin's *Store repo* option\n(`claude plugin configure kru`) or `~/.claude/settings.json` → `env` carries it, so both ends sync\none store. Check both. Unset in both and the user runs cloud sessions: offer it. On a yes, add\n`\"KRU_STORE_REPO\": \"<owner>/<store-repo>\"` to that `env`",
          "the `KRU_STORE_REPO` environment variable in your shell or runtime config carries it, so both ends sync\none store. If `KRU_STORE_REPO` is unset and the user runs cloud sessions: offer it. On a yes, export\n`KRU_STORE_REPO=\"<owner>/<store-repo>\"` in your shell or runtime config"),
+        ("a `CLAUDE.md` line would be the cache bar",
+         "a sheet line would be the cache bar"),
     ],
     "skills/reflect/SKILL.md": [
         ("4. **Dispatch in waves, parallel inside a wave.** Every seat in a wave goes out in a single message; the next wave waits.",
