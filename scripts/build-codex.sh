@@ -95,6 +95,32 @@ REWORDS = {
          "It binds you too, and your stack is Codex itself. Multi-Agent v2 dispatch (`spawn_agent` with\n`agent_type`, `task_name` and `fork_turns`, `followup_task`, `send_message`, `wait_agent`,\n`interrupt_agent`, `list_agents`), built-in `explorer` sweeps, live worklists (`update_plan`),\n`apply_patch`, `exec_command`, `request_user_input`, OpenAI GPT session inheritance, and\n`$kru:<skill>` invocation"),
         ("Keep a running worklist in the task tools (`TaskCreate` ·\n`TaskUpdate`, or `TodoWrite` where those are off).",
          "Keep a running worklist with `update_plan`. Use `spawn_agent` with `agent_type: \"explorer\"`\nfor read-only codebase sweeps, `followup_task` to continue an idle seat, `send_message` to\nsteer a running one, `wait_agent` to collect results, `interrupt_agent` to stop one, and\n`list_agents` to inspect active seats."),
+        ("A repo that has run **`skills/setup/SKILL.md`** carries its **answers** in `.claude/CLAUDE.md` — already in your context before you loaded this skill, written in that file's own voice and stamped with the plugin version they came from.",
+         "Codex does not auto-load `.claude/CLAUDE.md`, and sessions rooted outside a repo do not auto-load its docs. Before planning, editing, or dispatching, read the target repo's `.claude/CLAUDE.md` (the stamped sheet `skills/setup/SKILL.md` writes), root `AGENTS.md` and `CLAUDE.md` (if present), the nearest nested `CLAUDE.md`/`AGENTS.md` in any touched app or package, and check `.claude/skills/` for project skills; pass relevant repo doc and skill paths in every subagent brief (`spawn_agent`)."),
+    ],
+    "skills/lead/references/dispatch-brief.md": [
+        ("Point at it or say nothing — and a CLAUDE.md section, repo or user, loads into every seat on its own, so there saying nothing is the whole move.",
+         "Point at the file path — subagents do not auto-load `.claude/CLAUDE.md`, root/nested `CLAUDE.md`/`AGENTS.md`, or repo `.claude/skills/`, so pass relevant repo doc and skill paths in every brief instead of leaving them implicit or paraphrasing their text."),
+    ],
+    "skills/setup/SKILL.md": [
+        ("This skill runs that derivation once and writes the answers into the repo's `.claude/CLAUDE.md`,\nwhich loads on every session there with no setup stamp.",
+         "This skill runs that derivation once and writes the answers into `.claude/CLAUDE.md` — the minimal\ncommitted repo pointer `skills/lead/SKILL.md` Step 0 reads explicitly (importing `@../AGENTS.md`\nat the top when root `AGENTS.md` exists; commit no `.agents/` or `.codex/` config to the repo)."),
+        ("| `mcp` | `claude mcp list` and `claude plugin list`, against the seats the rows above named and their **`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`** rows | a seat reaching mid-run for a server this repo never enabled, and a dispatch spent finding that out |",
+         "| `mcp` | `codex mcp list` and `config.toml` `[plugins]`/`[mcp_servers]`, against the seats the rows above named and their **`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`** rows | a seat reaching mid-run for a server this repo never enabled, and a dispatch spent finding that out |"),
+        ("A seat's source chain names an MCP server or a plugin, and both are enabled **per project** — so a repo\nthat never enabled one leaves that seat holding the tool names and none of the tools. Run\n`claude mcp list` and `claude plugin list`, diff against what the step-1 seats reach for\n(**`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`**), and wire the gap.\n\n**Scope is the server's blast radius, not habit.** A server encoding a fact about *this* project —\nSentry, Stripe, an auth provider, a queue — is project-scoped: `claude mcp add --scope local`, and\n`claude plugin enable --scope project` (`--scope local` in a shared repo, so it stays out of the\ncommit). The cache is one shared copy, so a per-project entry costs a line of JSON rather than disk.\nUser scope is for a server genuinely reached from every engagement, and that set stays small — today\n`kru`, `context7`, `typescript-lsp`, `chrome-devtools`. **Count the footprint before promoting one**:\na config byte-identical across twenty repos is the duplication the project rule prevents, not an\ninstance of it, and a server sitting in one repo's list out of twenty is a project fact wearing a\nuser-scope coat.\n\n**The lead's board is user-scoped too.** The task tools it tracks work in ship off on newer models,\nand their one switch is `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in `~/.claude/settings.json` → `env`. Check\n`env`; unset, hand the user the line `${CLAUDE_PLUGIN_ROOT}/hooks/check-task-tools.sh` prints — it\nlands on their next restart.",
+         "A seat's source chain names an MCP server or a plugin, so a workspace or Codex home that never wired\none leaves that seat holding the tool names and none of the tools. Run `codex mcp list` and inspect\n`config.toml` (`[mcp_servers]` and `[plugins]`), diff against what the step-1 seats reach for\n(**`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`**), and wire the gap out-of-repo in workspace or user Codex\nconfig (`codex mcp add` / `config.toml`) rather than committing `.agents/` or `.codex/` files.\n\n**Scope is the server's blast radius, not habit.** Keep project-specific servers (Sentry, Stripe, an\nauth provider, a queue) scoped to the workspace config handling that project rather than global\n`~/.codex/config.toml`. Keep shared user-level servers small — today `context7`, `typescript-lsp`,\n`chrome-devtools`. Codex's built-in `update_plan` board needs no environment switch."),
+        ("Open the repo's `CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules/*`, `AGENTS.md`, and any nested\nmember `CLAUDE.md`. That is the whole always-loaded surface, and reading it in one pass is the vantage\nstep 3 works from.",
+         "Open the repo's `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules/*`, nested member\n`CLAUDE.md`/`AGENTS.md`, and `.claude/skills/*`. That is the whole repo instruction surface, and\nreading it in one pass is the vantage step 3 works from."),
+        ("`.claude/CLAUDE.md` is checked in and read by everyone who clones the repo — teammates without this\nplugin included, and the hand that wrote whatever you are proposing to cut.",
+         "`.claude/CLAUDE.md` is the minimal committed repo pointer read by everyone who clones the repo —\nteammates without this plugin included, and the hand that wrote whatever you are proposing to cut.\nWhen root `AGENTS.md` exists, import `@../AGENTS.md` at the top of `.claude/CLAUDE.md` instead of\nduplicating it, and commit no `.agents/` or `.codex/` files to the repo."),
+    ],
+    "skills/setup/sheet.md": [
+        ("mcp        sentry · stripe (project scope)    ← claude mcp list; context7 + chrome-devtools at user scope",
+         "mcp        sentry · stripe (workspace scope)  ← codex mcp list; context7 + chrome-devtools shared"),
+    ],
+    "skills/setup/references/grants.md": [
+        ("either the plugin's *Store repo* option\n(`claude plugin configure kru`) or `~/.claude/settings.json` → `env` carries it",
+         "the `KRU_STORE_REPO` environment variable in your shell or runtime config carries it"),
     ],
     "skills/reflect/SKILL.md": [
         ("4. **Dispatch in waves, parallel inside a wave.** Every seat in a wave goes out in a single message; the next wave waits.",
@@ -687,7 +713,9 @@ def check(out):
         if "developers.openai.com/codex" not in stext or "claude-code-guide" in stext:
             fail("SOURCES.md: expected Codex harness chain without claude-code-guide")
     for native_skill, must_have in (
-        ("lead", ("your stack is Codex itself", "`followup_task`")),
+        ("lead", ("your stack is Codex itself", "`followup_task`", "does not auto-load `.claude/CLAUDE.md`",
+                  "nested `CLAUDE.md`/`AGENTS.md`", ".claude/skills/", "subagent brief")),
+        ("setup", ("@../AGENTS.md", "commit no `.agents/` or `.codex/`", "`codex mcp list`")),
         ("reflect", ("`spawn_agent`", "`wait_agent`", "`codex exec`")),
         ("text-fix", ("skills/comment-fix/SKILL.md", "skills/prose-fix/SKILL.md")),
     ):
@@ -699,6 +727,11 @@ def check(out):
             for needle in must_have:
                 if needle not in stext:
                     fail(f"skills/{native_skill}/SKILL.md: missing Codex-native {needle}")
+    claude_cli_re = re.compile(r"\bclaude (?:mcp|plugin)\b|\bCLAUDE_CODE_ENABLE_TODO_TOOLS\b")
+    for sf in sorted((out / "skills/setup").rglob("*.md")) if (out / "skills/setup").is_dir() else []:
+        m = claude_cli_re.search(sf.read_text(encoding="utf-8"))
+        if m:
+            fail(f"{sf.relative_to(out).as_posix()}: Claude-only CLI/switch {m.group(0)!r} left")
     # hooks: parses, and every command names an adapter hook or a script that is in the tree
     hook_count = 0
     if has_hooks:
@@ -735,6 +768,9 @@ def check(out):
             fail(f"{rel}: Claude Code tool name `{m.group(1)}` left")
         if "subagent_type" in text:
             fail(f"{rel}: subagent_type left")
+        for old, _ in REWORDS.get(rel, []):
+            if old in text:
+                fail(f"{rel}: a Claude-only passage is left: {old[:50]!r}")
     # no Claude model name anywhere in the tree, scripts and seat files included
     for f in sorted(out.rglob("*")):
         if f.is_file() and is_text(f):
