@@ -80,10 +80,11 @@ check "lead, ROSTER.md and SOURCES.md use Codex 0.178 Multi-Agent v2 native name
   && grep -qF "\`explorer\`" "$out/roles/code-reviewer.toml"
 '
 check "lead Step 0 and dispatch-brief explicitly read repo docs/skills and pass them to subagents" '
-  grep -qF "Codex does not auto-load \`.claude/CLAUDE.md\`" "$out/skills/lead/SKILL.md" \
+  grep -qF "does not auto-load \`.agents/rules/*.md\` or \`.claude/CLAUDE.md\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "\`.agents/rules/kru.md\`" "$out/skills/lead/SKILL.md" \
   && grep -qF "root \`AGENTS.md\` and \`CLAUDE.md\`" "$out/skills/lead/SKILL.md" \
-  && grep -qF "nested \`CLAUDE.md\`/\`AGENTS.md\`" "$out/skills/lead/SKILL.md" \
-  && grep -qF "check \`.claude/skills/\` for project skills" "$out/skills/lead/SKILL.md" \
+  && grep -qF "nested \`AGENTS.md\`/\`CLAUDE.md\`" "$out/skills/lead/SKILL.md" \
+  && grep -qF "check \`.agents/skills/\` (or legacy \`.claude/skills/\`) for project skills" "$out/skills/lead/SKILL.md" \
   && grep -qF "subagent brief" "$out/skills/lead/SKILL.md" \
   && ! grep -qF "already in your context" "$out/skills/lead/SKILL.md" \
   && grep -qF "subagents do not auto-load" "$out/skills/lead/references/dispatch-brief.md" \
@@ -93,12 +94,16 @@ check "lead Step 0 and dispatch-brief explicitly read repo docs/skills and pass 
 '
 setup_cli_re='\bclaude[[:space:]]+(mcp|plugin)\b|\bCLAUDE_CODE_ENABLE_TODO_TOOLS\b'
 grep -rqE "$setup_cli_re" "$out/skills/setup"; setup_cli_scan=$?
-check "setup keeps .claude/CLAUDE.md minimal (@../AGENTS.md, no .agents/.codex) without Claude-only CLI commands" '
-  grep -qF "@../AGENTS.md" "$out/skills/setup/SKILL.md" \
-  && grep -qF "commit no \`.agents/\` or \`.codex/\`" "$out/skills/setup/SKILL.md" \
+check "setup uses cross-harness .agents/ layout without Claude-only CLI commands" '
+  grep -qF "skills/setup/references/layout.md" "$out/skills/setup/SKILL.md" \
   && grep -qF "\`codex mcp list\`" "$out/skills/setup/SKILL.md" \
-  && grep -qF "\`CLAUDE.md\`/\`AGENTS.md\`, and \`.claude/skills/*\`" "$out/skills/setup/SKILL.md" \
-  && grep -qF "codex mcp list; context7 + chrome-devtools shared" "$out/skills/setup/sheet.md" \
+  && grep -qF "24,000-byte cap" "$out/skills/setup/SKILL.md" \
+  && grep -qF ".agents/rules/kru.md" "$out/skills/setup/references/layout.md" \
+  && grep -qF "@../AGENTS.md" "$out/skills/setup/references/layout.md" \
+  && grep -qF ".codex/config.toml" "$out/skills/setup/references/layout.md" \
+  && grep -qF "24,000 bytes" "$out/skills/setup/references/layout.md" \
+  && grep -qF "harness-neutral" "$out/skills/setup/sheet.md" \
+  && grep -qF "Read .agents/rules/kru.md for Kru seats, skills, MCPs, and verify gates." "$out/skills/setup/sheet.md" \
   && grep -qF "shell or runtime config" "$out/skills/setup/references/grants.md" \
   && ! grep -qF "Check both." "$out/skills/setup/references/grants.md" \
   && ! grep -qF "to that \`env\`" "$out/skills/setup/references/grants.md" \
@@ -186,7 +191,11 @@ mutate "a Claude plugin command left in setup reference fails the check" "skills
 mutate "CLAUDE_CODE_ENABLE_TODO_TOOLS left in setup fails the check" "skills/setup/SKILL.md: Claude-only CLI/switch 'CLAUDE_CODE_ENABLE_TODO_TOOLS' left" 'printf "%s\n" "set CLAUDE_CODE_ENABLE_TODO_TOOLS=1" >> skills/setup/SKILL.md'
 mutate "a missing Step 0 explicit read rule fails the check" "skills/lead/SKILL.md: missing Codex-native does not auto-load" 'edit "s/does not auto-load/auto-loads/" skills/lead/SKILL.md'
 mutate "a missing dispatch-brief explicit read rule fails the check" "skills/lead/references/dispatch-brief.md: missing Codex-native subagents do not auto-load" 'edit "s/subagents do not auto-load/subagents auto-load/" skills/lead/references/dispatch-brief.md'
-mutate "a missing setup @../AGENTS.md pointer rule fails the check" "skills/setup/SKILL.md: missing Codex-native @../AGENTS.md" 'edit "s/@\.\.\/AGENTS\.md/AGENTS.md/g" skills/setup/SKILL.md'
+mutate "a missing setup layout.md @../AGENTS.md rule fails the check" "skills/setup/references/layout.md: missing layout rule @../AGENTS.md" 'edit "s/@\.\.\/AGENTS\.md/AGENTS.md/g" skills/setup/references/layout.md'
+mutate "a missing setup SKILL.md codex mcp rule fails the check" "skills/setup/SKILL.md: missing Codex-native \`codex mcp list\`" 'edit "s/codex mcp list/mcp list/g" skills/setup/SKILL.md'
+mutate "a missing setup sheet.md harness-neutral rule fails the check" "skills/setup/sheet.md: missing setup sheet rule harness-neutral" 'edit "s/harness-neutral/neutral/g" skills/setup/sheet.md'
+mutate "a missing setup grants.md KRU_STORE_REPO guidance fails the check" "skills/setup/references/grants.md: missing Codex KRU_STORE_REPO guidance" 'edit "s/shell or runtime config/other config/g" skills/setup/references/grants.md'
+mutate "dangling Claude settings wording in grants.md fails the check" "skills/setup/references/grants.md: dangling Claude settings wording left" 'printf "\nCheck both.\n" >> skills/setup/references/grants.md'
 mutate "a SOURCES.md with claude-code-guide fails the check" "SOURCES.md: expected Codex harness chain without claude-code-guide" 'printf "%s\n" "use claude-code-guide" >> SOURCES.md'
 # only the marker's provider line changes, so the tree-level provider gate is the one thing that can fail it
 check "the Codex tree the provider case starts from is there and passes its check" '[ -f "$out/.kru-codex-build" ] && grep -qx "provider=openai" "$out/.kru-codex-build" && bash "$build" --check "$out" >/dev/null 2>&1'
