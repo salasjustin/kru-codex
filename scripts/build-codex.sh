@@ -226,9 +226,9 @@ def rewrite_root(text, root):
 
 # ROSTER.md's model section pins seats to Claude ids by Claude tier, which is not how this build picks
 # a seat's model. the build swaps it, from its heading through the closing "Fable N is the premium
-# tier" paragraph (any Fable version), for OpenAI GPT session inheritance guidance (roster_model_section). both anchors
-# must be found, once each, in order and with no heading between them, or the build stops: an
-# upstream edit that moves them would otherwise ship the Claude table
+# tier" paragraph (any Fable version), for OpenAI GPT session inheritance guidance
+# (roster_model_section). both anchors must be found, once each, in order and with no heading between
+# them, or the build stops: an upstream edit that moves them would otherwise ship the Claude table
 ROSTER_MODEL_START = "## Model tiers\n"
 ROSTER_MODEL_END = "Fable N is the premium tier"
 ROSTER_MODEL_END_RE = r"Fable [0-9]+(?:\.[0-9]+)* is the premium tier"

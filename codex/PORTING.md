@@ -82,7 +82,7 @@ All of them live in the tables at the top of `scripts/build-codex.sh`, which `--
 | permission patterns | `Bash(...)`, `Read(...)` | unchanged | They are Claude Code settings syntax, quoted by the skills that explain them. |
 | slash form | `/kru:<skill>` | `$kru:<skill>` | the mention form above |
 | dispatch field | `subagent_type` | `agent_type` | the `spawn_agent` argument (`multi_agents/spawn.rs:229-238`, `multi_agents_v2/spawn.rs:201-211`) |
-| model ids | `claude-opus-…`, `claude-sonnet-…`, `claude-haiku-…` | the session GPT model | No Claude model name may appear in the output. |
+| model ids | `claude-opus-…`, `claude-sonnet-…`, `claude-haiku-…`, `claude-fable-…` | the session GPT model | No Claude model name may appear in the output. |
 | model names | `Opus`, `Sonnet`, `Haiku`, `Fable`, with or without a version or "Claude " | `a model` | the same |
 | frontmatter | every key but `name`, `description` | dropped | Codex reads those two (`skills/src/parser.rs:6-14`); the rest is Claude Code's. |
 
