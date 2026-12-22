@@ -236,6 +236,13 @@ else
   bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
   check "a hard-wrapped closing paragraph is swapped out whole" '[ "$c" -eq 0 ] && ! grep -q "zz-wrapped-tail" "$rout/ROSTER.md" && ! grep -q "claude-opus" "$rout/ROSTER.md"' "exit $c"
 fi
+# the closing anchor takes any Fable version, not only the one upstream names today
+sed 's/^Fable [0-9.]* is the premium tier/Fable 6 is the premium tier/' "$root/ROSTER.md" > "$rsrc/ROSTER.md"
+if cmp -s "$rsrc/ROSTER.md" "$root/ROSTER.md"; then report "a closing paragraph naming another Fable version is swapped out" false "the version edit left ROSTER.md as the source has it"
+else
+  rm -rf "$rout"; bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
+  check "a closing paragraph naming another Fable version is swapped out" '[ "$c" -eq 0 ] && ! grep -q "premium tier" "$rout/ROSTER.md"' "exit $c"
+fi
 cp "$root/ROSTER.md" "$rsrc/ROSTER.md"
 bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
 check "the same copy with ROSTER.md put back builds" '[ "$c" -eq 0 ]' "exit $c"
