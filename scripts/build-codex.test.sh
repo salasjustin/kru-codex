@@ -52,7 +52,7 @@ mkdir -p "$sandbox/planted-ids"
 printf 'on deepseek/deepseek-v4.1-flash\n' > "$sandbox/planted-ids/deepseek"; printf 'on moonshotai/kimi-k3.1-pro\n' > "$sandbox/planted-ids/kimi"
 printf 'on zai/glm-5.3-flash\n' > "$sandbox/planted-ids/glm"; printf 'on gemini-4-carbon\n' > "$sandbox/planted-ids/gemini"
 check "the model id scan finds each planted gateway id and a planted Gemini 4 id" 'grep -rEl "$gw_re" "$sandbox/planted-ids" | wc -l | grep -q "^ *4$"'
-check "a Claude id in a source skill reads as the session GPT model in the built one" 'grep -q "claude-opus-5-5" "$root/skills/roster/hire.md" && grep -qF "the session GPT model" "$out/skills/roster/hire.md"'
+check "a Claude id in a source skill reads as the session GPT model in the built one" 'grep -qE "claude-opus-[0-9]+-[0-9]+" "$root/skills/roster/hire.md" && grep -qF "the session GPT model" "$out/skills/roster/hire.md"'
 
 check "reflect and text-fix ship full Codex-native workflows (not Claude stubs)" '
   ! grep -q "needs a Claude Code session" "$out/skills/reflect/SKILL.md" \
@@ -218,23 +218,30 @@ roster_anchor_fails() { # <label> <sed edit of ROSTER.md>
   sed "$2" "$root/ROSTER.md" > "$rsrc/ROSTER.md"
   if cmp -s "$rsrc/ROSTER.md" "$root/ROSTER.md"; then report "$1" false "[$2] left ROSTER.md as the source has it"; return; fi
   msg=$(bash "$rsrc/scripts/build-codex.sh" "$rout" 2>&1); c=$?
-  report "$1" "$([ "$c" -eq 1 ] && printf '%s' "$msg" | grep -qF "ROSTER.md: the model section needs one '## Model tiers' heading followed by one paragraph starting 'Fable 5 is the premium tier'" && [ ! -e "$rout" ] && echo true || echo false)" "exit $c [$msg]"
+  report "$1" "$([ "$c" -eq 1 ] && printf '%s' "$msg" | grep -qF "ROSTER.md: the model section needs one '## Model tiers' heading followed by one paragraph starting 'Fable N is the premium tier'" && [ ! -e "$rout" ] && echo true || echo false)" "exit $c [$msg]"
 }
-roster_anchor_fails "a source ROSTER.md without the closing paragraph fails the build and says so" 's/^Fable 5 is the premium tier/The premium tier/'
+roster_anchor_fails "a source ROSTER.md without the closing paragraph fails the build and says so" 's/^Fable [0-9.]* is the premium tier/The premium tier/'
 roster_anchor_fails "a source ROSTER.md without the model heading fails the build and says so" 's/^## Model tiers$/## Models/'
 # a heading at any level between the anchors fails too: the swap would drop it from the shipped ROSTER.md
 sed 's/^## Model tiers$/&\n### Effort/' "$root/ROSTER.md" > "$rsrc/ROSTER.md"
 if cmp -s "$rsrc/ROSTER.md" "$root/ROSTER.md"; then report "a ### heading between the model anchors fails the build and says so" false "the ### edit left ROSTER.md as the source has it"
 else
   msg=$(bash "$rsrc/scripts/build-codex.sh" "$rout" 2>&1); c=$?
-  report "a ### heading between the model anchors fails the build and says so" "$([ "$c" -eq 1 ] && printf '%s' "$msg" | grep -qF "ROSTER.md: a heading sits between '## Model tiers' and the paragraph starting 'Fable 5 is the premium tier'" && [ ! -e "$rout" ] && echo true || echo false)" "exit $c [$msg]"
+  report "a ### heading between the model anchors fails the build and says so" "$([ "$c" -eq 1 ] && printf '%s' "$msg" | grep -qF "ROSTER.md: a heading sits between '## Model tiers' and the paragraph starting 'Fable N is the premium tier'" && [ ! -e "$rout" ] && echo true || echo false)" "exit $c [$msg]"
 fi
 # the swap runs to the end of the closing paragraph, not its first line: a hard-wrapped tail is swapped out too
-sed 's/^Fable 5 is the premium tier.*$/&\nzz-wrapped-tail pins every seat to claude-opus-5-5./' "$root/ROSTER.md" > "$rsrc/ROSTER.md"
+sed 's/^Fable [0-9.]* is the premium tier.*$/&\nzz-wrapped-tail pins every seat to claude-opus-5-5./' "$root/ROSTER.md" > "$rsrc/ROSTER.md"
 if cmp -s "$rsrc/ROSTER.md" "$root/ROSTER.md"; then report "a hard-wrapped closing paragraph is swapped out whole" false "the wrap edit left ROSTER.md as the source has it"
 else
   bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
   check "a hard-wrapped closing paragraph is swapped out whole" '[ "$c" -eq 0 ] && ! grep -q "zz-wrapped-tail" "$rout/ROSTER.md" && ! grep -q "claude-opus" "$rout/ROSTER.md"' "exit $c"
+fi
+# the closing anchor takes any Fable version, not only the one upstream names today
+sed 's/^Fable [0-9.]* is the premium tier/Fable 6 is the premium tier/' "$root/ROSTER.md" > "$rsrc/ROSTER.md"
+if cmp -s "$rsrc/ROSTER.md" "$root/ROSTER.md"; then report "a closing paragraph naming another Fable version is swapped out" false "the version edit left ROSTER.md as the source has it"
+else
+  rm -rf "$rout"; bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
+  check "a closing paragraph naming another Fable version is swapped out" '[ "$c" -eq 0 ] && ! grep -q "premium tier" "$rout/ROSTER.md"' "exit $c"
 fi
 cp "$root/ROSTER.md" "$rsrc/ROSTER.md"
 bash "$rsrc/scripts/build-codex.sh" "$rout" >/dev/null 2>&1; c=$?
