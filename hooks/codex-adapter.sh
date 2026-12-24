@@ -115,7 +115,7 @@ def codex_msg:
   gsub("Read \\$\\{CLAUDE_PLUGIN_ROOT\\}/skills/setup/SKILL\\.md \\((?<p>[^)]+)\\)"; "invoke $kru:setup (or read " + .p + ")")
   | gsub("invoke kru:lead \\(or Read (?<p>[^)]+)\\)"; "invoke $kru:lead (or read " + .p + " via exec_command)")
   | gsub("Read (?<p>[^\\n]+?/skills/lead/SKILL\\.md) \\(or invoke the kru:lead skill;"; "read " + .p + " via exec_command (or invoke $kru:lead;")
-  | split("Read skills/brief/SKILL.md") | join("invoke $kru:brief (or read skills/brief/SKILL.md)")
+  | split("the Read tool, or Bash with ") | join("exec_command with ")
   | gsub("Dispatch the kru:dispatch-auditor subagent exactly once, in the foreground \\(run_in_background false\\) so it has returned before you answer"; "Spawn the dispatch-auditor role once via spawn_agent (agent_type \"dispatch-auditor\") and collect it with wait_agent before you answer")
   | gsub("invoke kru:designer"; "invoke $kru:designer")
   | gsub("or kru:designer"; "or $kru:designer")

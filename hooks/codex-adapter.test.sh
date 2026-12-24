@@ -180,9 +180,9 @@ run PreToolUse brainstorm-guard "$(edit_call b1)"
 [ "$code" -eq 2 ] && printf '%s' "$err" | grep -q 'brainstorm writes nothing' && ok=true || ok=false
 report "an edit after a brainstorm load is blocked" "$ok" "exit $code [$err]"
 ok=false
-printf '%s' "$err" | grep -qF 'invoke $kru:brief (or read skills/brief/SKILL.md)' \
-  && ! printf '%s' "$err" | grep -qF 'Read skills/brief/SKILL.md' && ok=true
-report "brainstorm-guard block message uses Codex-native skill mention" "$ok" "[$err]"
+printf '%s' "$err" | grep -qF 'Reads stay open: exec_command with ls, cat' \
+  && ! printf '%s' "$err" | grep -qE 'Read tool|Bash' && ok=true
+report "brainstorm-guard block message names the Codex shell tool" "$ok" "[$err]"
 run PreToolUse brainstorm-guard "$(bash_call b1 "echo hi > note.txt")"
 report "a shell write is blocked too" "$([ "$code" -eq 2 ] && echo true || echo false)" "exit $code [$err]"
 run PreToolUse brainstorm-guard "$(bash_call b1 "ls")"
