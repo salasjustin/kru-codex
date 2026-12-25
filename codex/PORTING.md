@@ -88,7 +88,7 @@ All of them live in the tables at the top of `scripts/build-codex.sh`, which `--
 
 Skills about other platforms use some of these words as their own vocabulary (`Agent` and `Workflow` are Cloudflare classes), so the tool-name rules skip `workers-best-practices`, `agents-sdk`, `cloudflare`, `durable-objects` and `nextjs-on-cloudflare`. The rest of the rules still apply to them.
 
-The rules are mechanical. A skill whose subject is Claude Code itself (`update`, `eval-review`, `sky`, `claude-code-delegation`) is rewritten by the same rules and can read oddly where it quotes Claude Code's own tool names or models. So can `roster`: its advice on pinning a seat's model does not apply in Codex, where roles inherit the session's.
+The rules are mechanical. A skill whose subject is Claude Code itself (`update`, `eval-review`, `claude-code-delegation`) is rewritten by the same rules and can read oddly where it quotes Claude Code's own tool names or models. So can `roster`: its advice on pinning a seat's model does not apply in Codex, where roles inherit the session's.
 
 ### Native Codex skills and orchestration
 
