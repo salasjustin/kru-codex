@@ -1,6 +1,6 @@
 #!/bin/bash
 # builds the Codex plugin from this tree, generated each time and never committed.
-#   Codex roles inherit the OpenAI GPT session and target Codex 0.178.0 (Multi-Agent v2).
+#   Codex roles inherit the OpenAI GPT session and target Codex 0.180.0 (Multi-Agent v2).
 #   build-codex.sh <out-dir>                 the plugin tree: manifest, skills, role files, hooks
 #   build-codex.sh --no-hooks <out-dir>      same tree without hooks/ or hook-only agents/ (for hooks-free staging)
 #   build-codex.sh --root <path> <out-dir>   resolve <plugin-root> directly to <path> instead of leaving it symbolic
@@ -43,7 +43,7 @@ ROOT_TOKEN = "<plugin-root>"         # stands for the plugin directory until an 
 # fails verify instead of shipping.
 # ---------------------------------------------------------------------------------------------
 
-# a backticked tool name, as the model sees it. Codex 0.178.0 Multi-Agent v2 tool names:
+# a backticked tool name, as the model sees it. Codex 0.180.0 Multi-Agent v2 tool names:
 # exec_command (shell), apply_patch (edits), spawn_agent / followup_task / send_message /
 # wait_agent / interrupt_agent / list_agents (sub-agents), explorer (built-in read-only role),
 # update_plan (the worklist), request_user_input (user questions), web_search (web search).
@@ -102,7 +102,21 @@ REWORDS = {
         ("A rule restated from a file the seat already loads — its prompt's shared blocks, a CLAUDE.md, a skill it carries — is that paraphrase: cut it and leave the pointer.",
          "A rule restated from a file the seat loads or a doc path the brief points at — its prompt's shared blocks, a repo doc or skill path, a skill it carries — is that paraphrase: cut it and leave the pointer."),
         ("every rule an always-loaded CLAUDE.md carries — the working repo's, or the user's own `~/.claude/CLAUDE.md`: its machine budget, its comment standard, its dependency policy, whatever it states). Point at it or say nothing — and a CLAUDE.md section, repo or user, loads into every seat on its own, so there saying nothing is the whole move.",
-         "every rule a repo instruction file carries — `.agents/rules/kru.md` (or legacy `.claude/CLAUDE.md`), root/nested `AGENTS.md`/`CLAUDE.md`, or user-level rules: its machine budget, its comment standard, its dependency policy, whatever it states). Point at the file path — subagents do not auto-load `.agents/rules/kru.md`, `.claude/CLAUDE.md`, root/nested `AGENTS.md`/`CLAUDE.md`, or repo `.agents/skills/` / `.claude/skills/`, so pass relevant repo doc and skill paths in every brief instead of leaving them implicit or paraphrasing their text."),
+         "every rule a repo instruction file carries — `.agents/rules/kru.md` (or legacy `.claude/CLAUDE.md`), root/nested `AGENTS.md`/`CLAUDE.md`, or user-level rules: its machine budget, its comment standard, its dependency policy, whatever it states). Point at the file path. A seat starts with the root `AGENTS.md` and the `.agents/skills/` names of the repo the session is rooted in; subagents do not auto-load `.agents/rules/kru.md`, `.claude/`, a `CLAUDE.md`, a nested `AGENTS.md`, or any file of a repo the session sits outside, so pass those repo doc and skill paths in every brief instead of leaving them implicit or paraphrasing their text."),
+        ("`hooks/check-handoff.sh` carries that channel into every team-seat brief, so your dispatch arrives with it and your seven items stay seven.",
+         "kru's hooks hand that channel to every team seat, so your seven items stay seven."),
+        ("the plugin's hooks log every seat dispatch to a session ledger,",
+         "the plugin's hooks log every seat dispatch whose brief they can read to a session ledger,"),
+        ("The mechanical halves — a coordinate, a verbatim or re-typed always-loaded rule, a hedge on a term, `planner`'s `brief.md` — are `hooks/check-handoff.sh`'s: it refuses the dispatch, its reason names the clause, and you fix the brief and dispatch again.",
+         "The mechanical halves — a coordinate, a verbatim or re-typed always-loaded rule, a hedge on a term, `planner`'s `brief.md` — are yours to check too: Codex usually encrypts `message` before a hook sees it. Where the text is readable, `hooks/check-handoff.sh` refuses the dispatch, its reason names the clause, and you fix the brief and dispatch again."),
+        ("Two it supplies rather than refuses when a brief lacks them: item 7's report path and the learnings channel. The reading halves no grep runs are yours:",
+         "Two reach the seat without you when a brief lacks them: item 7's report path and the learnings channel. The checks:"),
+        ("1. **Coordinates** — the hook's (item 2). A refusal on one is a coordinate you asserted; re-anchor it to its symbol,",
+         "1. **Coordinates** (item 2). Reread the draft for each `file:line`: one you asserted gets re-anchored to its symbol,"),
+    ],
+    "skills/lead/references/grill-and-plan.md": [
+        ("(`hooks/check-handoff.sh` refuses a `planner` brief that names no `brief.md`)",
+         "(its brief names that file's path)"),
     ],
     "skills/setup/SKILL.md": [
         ("A seat's source chain names an MCP server or a plugin, and both are enabled **per project** — so a repo\nthat never enabled one leaves that seat holding the tool names and none of the tools. Run\n`claude mcp list` and `claude plugin list`, diff against what the step-1 seats reach for\n(**`${CLAUDE_PLUGIN_ROOT}/SOURCES.md`**), and wire the gap.\n\n**Scope is the server's blast radius, not habit.** A server encoding a fact about *this* project —\nSentry, Stripe, an auth provider, a queue — is project-scoped: `claude mcp add --scope local`, and\n`claude plugin enable --scope project` (`--scope local` in a shared repo, so it stays out of the\ncommit). The cache is one shared copy, so a per-project entry costs a line of JSON rather than disk.\nUser scope is for a server genuinely reached from every engagement, and that set stays small — today\n`kru`, `context7`, `typescript-lsp`, `chrome-devtools`. **Count the footprint before promoting one**:\na config byte-identical across twenty repos is the duplication the project rule prevents, not an\ninstance of it, and a server sitting in one repo's list out of twenty is a project fact wearing a\nuser-scope coat.\n\n**The lead's board is user-scoped too.** The task tools it tracks work in ship off on newer models,\nand their one switch is `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in `~/.claude/settings.json` → `env`. Check\n`env`; unset, hand the user the line `${CLAUDE_PLUGIN_ROOT}/hooks/check-task-tools.sh` prints — it\nlands on their next restart.",
@@ -140,23 +154,25 @@ NO_HOOKS = False                      # --no-hooks: omit hooks/ and hook-only ag
 EXPLICIT_ROOT = None                  # --root <path>: resolve <plugin-root> to <path> directly
 REWORDS_USED = set()
 
-# a seat whose description says it reports and does not edit gets a read-only sandbox
-READ_ONLY_SEAT = re.compile(r"\b(does not edit|no edits)\b|Reports only")
-
 # the Codex build's hooks, as (event, matcher, hook, script args, timeout in s). each runs through
 # hooks/codex-adapter.sh, which reshapes the payload and calls the same script the Claude Code hook
 # runs, or for an ADAPTER_HOOKS entry answers itself.
 # not carried: check-task-tools (Codex has no task tools to switch on)
+# Codex puts the namespace in front of a hook's tool name (`collaborationspawn_agent`), and a matcher
+# of plain letters is an exact match; the `$` makes this one a pattern that fits either spelling
+SPAWN = "spawn_agent$"
 HOOKS = [
     ("SessionStart", "startup", "setup-nudge", [], 10),
     ("SessionStart", "startup|clear|resume|compact|fork", "lead-first", [], 10),
     ("SessionStart", None, "store-sync", ["start"], 60),
     ("UserPromptSubmit", None, "record-prompt", [], 10),
     ("PreToolUse", "*", "require-lead", [], 10),
-    ("PreToolUse", "spawn_agent", "check-handoff", [], 10),
+    ("PreToolUse", SPAWN, "check-handoff", [], 10),
+    ("PreToolUse", "apply_patch", "seat-edits", [], 10),
     ("PreToolUse", "Write|Edit|Bash", "brainstorm-guard", [], 10),
-    ("PostToolUse", "spawn_agent", "log-dispatch", [], 10),
+    ("PostToolUse", SPAWN, "log-dispatch", [], 10),
     ("PostToolUse", "Bash", "record-read", [], 10),
+    ("SubagentStart", None, "seat-context", [], 10),
     ("SubagentStop", None, "log-return", [], 10),
     ("Stop", None, "nudge-audit", [], 10),
     ("Stop", None, "store-sync", ["stop"], 30),
@@ -168,8 +184,8 @@ COPY_DIRS = ["references", "scripts/asset"]
 RUNTIME_SCRIPTS = ["scripts/kru-store.sh", "scripts/kru-merge-lines.sh"]
 LEGAL = ["LICENSE", "NOTICE", "VERSION"]
 
-# hooks the adapter answers itself, with no script of their own: they write the shadow transcript
-ADAPTER_HOOKS = ("record-prompt", "record-read")
+# hooks the adapter answers itself, with no script of their own; its header says what each is for
+ADAPTER_HOOKS = ("record-prompt", "record-read", "seat-context", "seat-edits")
 
 # ---------------------------------------------------------------------------------------------
 
@@ -380,8 +396,6 @@ def build_roles(out, root):
         if root == ROOT_TOKEN and ROOT_TOKEN in body:
             body = root_note().rstrip("\n") + "\n\n" + body
         lines = [ROLE_MARK, f"name = {toml_str(name)}", f"description = {toml_str(desc)}"]
-        if READ_ONLY_SEAT.search(desc):
-            lines.append('sandbox_mode = "read-only"')
         # the launcher owns OpenAI sign-in and the selected GPT model for the entire run
         lines.append(f"developer_instructions = {toml_block(body)}")
         write(out / "roles" / f"{name}.toml", "\n".join(lines) + "\n")
@@ -606,6 +620,12 @@ def install(home):
     print(f"config.toml is left as it is. To turn the plugin on, add to {home}/config.toml:")
     print(f'  [plugins."{PLUGIN_ID[0]}@{PLUGIN_ID[1]}"]')
     print("  enabled = true")
+    print("Optional: Codex lists skills by name alone. To show what each one is for, so Codex can pick a")
+    print("kru skill you did not name, add these too (about 6,000 more tokens in every session):")
+    print("  [features]")
+    print("  omit_skill_descriptions = false")
+    print("  [skills]")
+    print("  max_context_tokens = 10000")
     if NO_HOOKS:
         print("Installed hooks-free (--no-hooks): no hooks were written.")
     else:

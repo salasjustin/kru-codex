@@ -242,6 +242,44 @@ report "check-handoff preserves Multi-Agent v2 fork_turns on updatedInput" "$ok"
 run PreToolUse check-handoff "$(spawn h4 worker "Do the thing at src/app.ts:42")"
 report "an agent that is not a kru seat passes" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
 
+# Multi-Agent v2 puts the namespace in front of the tool name
+v2() { sed 's/"tool_name":"spawn_agent"/"tool_name":"collaborationspawn_agent"/'; }
+run PreToolUse check-handoff "$(spawn h5 code-reviewer "Review the diff. The bug is at src/app.ts:42. See inbox.md" | v2)"
+report "a namespaced spawn is held to the same brief gate" "$([ "$code" -eq 2 ] && echo true || echo false)" "exit $code [$err]"
+
+# --- a sealed brief: Codex sends hooks the ciphertext, and seat-context makes up for it -----------------------
+sealed="gAAAAAB$(printf 'x%.0s' $(seq 80))"
+seat_start() { payload SubagentStart "$1" "$(jq -nc --arg r "$2" '{agent_id:"01a2ab06-5579-7241-93c8-131f7444a684", agent_type:$r}')"; }
+run SubagentStart seat-context "$(seat_start c1 code-reviewer)"
+report "a seat whose brief was readable gets nothing twice" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
+run PreToolUse check-handoff "$(spawn c1 code-reviewer "$sealed" | v2)"
+report "a sealed brief is passed on as it is" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
+run PostToolUse log-dispatch "$(spawn c1 code-reviewer "$sealed" | v2)"
+report "a sealed brief leaves no ledger line, which nothing could grade" "$([ ! -e "$audit/c1.jsonl" ] && echo true || echo false)" "ledger present"
+run SubagentStart seat-context "$(seat_start c1 code-reviewer)"
+printf '%s' "$out" | jq -e '.hookSpecificOutput | .hookEventName == "SubagentStart"
+  and (.additionalContext | contains("learnings channel") and contains("kru-review/") and contains("code-reviewer-7444a684.md") and (contains("read-only: brief.md") | not))' >/dev/null 2>&1 && ok=true || ok=false
+report "a review seat behind a sealed brief gets the learnings channel and a report path" "$ok" "exit $code [$out]"
+run SubagentStart seat-context "$(seat_start c1 react-ui-builder)"
+printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | contains("learnings channel") and (contains("kru-review") | not)' >/dev/null 2>&1 && ok=true || ok=false
+report "a builder behind a sealed brief gets the channel alone" "$ok" "exit $code [$out]"
+for role in explorer dispatch-auditor; do
+  run SubagentStart seat-context "$(seat_start c1 $role)"
+  report "$role gets nothing at its start" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
+done
+
+# --- seat-edits: a seat with no edit tool does not patch files ------------------------------------------------
+seat_edit() { edit_call "$1" | jq -c --arg r "$2" '. + (if $r == "" then {} else {agent_id:"a1", agent_type:$r} end)'; }
+run PreToolUse seat-edits "$(seat_edit e1 code-reviewer)"
+[ "$code" -eq 2 ] && printf '%s' "$err" | grep -q 'code-reviewer reports' && ok=true || ok=false
+report "a review seat's patch is refused with what to do instead" "$ok" "exit $code [$err]"
+for role in react-ui-builder worker ""; do
+  run PreToolUse seat-edits "$(seat_edit e2 "$role")"
+  report "a patch from ${role:-the session itself} passes" "$([ "$code" -eq 0 ] && [ -z "$err" ] && echo true || echo false)" "exit $code [$err]"
+done
+out=$(printf '%s' "$(seat_edit e3 code-reviewer)" | HOME="$home" KRU_NO_GATE=1 bash "$adapter" PreToolUse seat-edits "$root" 2>&1); code=$?
+report "KRU_NO_GATE turns the edit gate off" "$([ "$code" -eq 0 ] && [ -z "$out" ] && echo true || echo false)" "exit $code [$out]"
+
 # --- log-dispatch and nudge-audit: the dispatch ledger and the stop that reads it --------------------------
 run PostToolUse log-dispatch "$(payload PostToolUse l1 "$(jq -nc '{tool_name:"spawn_agent", tool_use_id:"u3", tool_input:{agent_type:"better-auth-specialist", message:"wire the session cookie", task_name:"auth"}, tool_response:"ok"}')")"
 ok=true

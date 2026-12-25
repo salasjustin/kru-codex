@@ -32,7 +32,9 @@ check "every skill folder is built" '[ "$(ls "$out/skills" | wc -l | tr -d " ")"
 manual=$(grep -rl --include=SKILL.md '^disable-model-invocation: true' "$root/skills" | wc -l | tr -d ' ')
 check "exactly the manual-only skills carry the implicit-use policy" '[ "$(ls "$out"/skills/*/agents/openai.yaml | wc -l | tr -d " ")" = "$manual" ] && grep -q "allow_implicit_invocation: false" "$out/skills/reflect/agents/openai.yaml"'
 check "every seat is a role" '[ "$(ls "$out/roles" | wc -l | tr -d " ")" = "$(ls "$root/agents" | wc -l | tr -d " ")" ]'
-check "a reviewer is read-only and a builder is not" 'grep -q "^sandbox_mode = \"read-only\"" "$out/roles/code-reviewer.toml" && ! grep -q "^sandbox_mode" "$out/roles/react-ui-builder.toml"'
+check "no role claims a sandbox Codex would ignore, and the edit gate covers apply_patch" '! grep -rq "^sandbox_mode" "$out/roles" \
+  && jq -e "[.hooks.PreToolUse[] | select(.matcher == \"apply_patch\") | .hooks[].command | select(test(\"PreToolUse seat-edits \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
+check "a seat start hook supplies what a sealed brief cannot carry" 'jq -e "[.hooks.SubagentStart[].hooks[].command | select(test(\"SubagentStart seat-context \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
 check "the Codex roster uses the session GPT model" 'grep -q "Every seat inherits the OpenAI GPT model" "$out/ROSTER.md"'
 # grep exits 1 for "no match" and 2 for an error: `! grep` would pass on both, so the clean read is
 # exit 1 exactly, paired with planted names the same pattern must find
@@ -65,7 +67,7 @@ check "reflect and text-fix ship full Codex-native workflows (not Claude stubs)"
   && grep -qF "skills/comment-fix/SKILL.md" "$out/skills/text-fix/SKILL.md" \
   && grep -qF "skills/prose-fix/SKILL.md" "$out/skills/text-fix/SKILL.md"
 '
-check "lead, ROSTER.md and SOURCES.md use Codex 0.178 Multi-Agent v2 native names" '
+check "lead, ROSTER.md and SOURCES.md use Codex 0.180 Multi-Agent v2 native names" '
   grep -qF "your stack is Codex itself" "$out/skills/lead/SKILL.md" \
   && grep -qF "\`followup_task\`" "$out/skills/lead/SKILL.md" \
   && grep -qF "\`send_message\`" "$out/skills/lead/SKILL.md" \
@@ -117,8 +119,8 @@ printf 'use `send_input`\n' > "$sandbox/planted-v1/a"; printf 'use `close_agent`
 check "the v1/Explore scan finds all three planted terms" 'grep -rEl "$v1_re" "$sandbox/planted-v1" | wc -l | grep -q "^ *3$"'
 check "a shell call that ran reaches the adapter's record-read on PostToolUse" 'jq -e "[.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse record-read \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null'
 check "spawn_agent hooks wire check-handoff on PreToolUse and log-dispatch on PostToolUse" '
-  jq -e "[.hooks.PreToolUse[] | select(.matcher == \"spawn_agent\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PreToolUse check-handoff \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null \
-  && jq -e "[.hooks.PostToolUse[] | select(.matcher == \"spawn_agent\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse log-dispatch \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null
+  jq -e "[.hooks.PreToolUse[] | select(.matcher == \"spawn_agent$\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PreToolUse check-handoff \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null \
+  && jq -e "[.hooks.PostToolUse[] | select(.matcher == \"spawn_agent$\") | .hooks[].command | select(test(\"codex-adapter\\\\.sh\\\" PostToolUse log-dispatch \"))] | length == 1" "$out/hooks/hooks.json" >/dev/null
 '
 check "plugin-root and tool names are rewritten" '! grep -rq "CLAUDE_PLUGIN_ROOT" "$out/skills" && grep -q "<plugin-root>/references/routing.md" "$out/skills/lead/SKILL.md"'
 
@@ -313,8 +315,7 @@ for seat in source.glob("*.md"):
     role = tomllib.loads(raw.decode())
     assert not {"model", "model_provider", "model_reasoning_effort", "model_providers", "openai_base_url"}.intersection(role), name
     assert role["name"] == seat.stem and role["developer_instructions"].strip(), name
-    if seat.stem == "code-reviewer":
-        assert role["sandbox_mode"] == "read-only"
+    assert "sandbox_mode" not in role, name
 PY
 c=$?
 check "all installed Codex roles inherit their session" '[ "$c" -eq 0 ]'
@@ -509,13 +510,13 @@ if args == ["--version"]:
     if mode == "bad-ver":
         print("version error on stdout")
         sys.exit(2)
-    print("codex-cli 0.178.0-stub")
+    print("codex-cli 0.180.0-stub")
     sys.exit(0)
 if "--print-startup-config" in args:
     if mode == "bad-config":
         print("bad config on stderr", file=sys.stderr)
         sys.exit(1)
-    print('{"appServerVersion":"0.178.0-stub"}')
+    print('{"appServerVersion":"0.180.0-stub"}')
     sys.exit(0)
 if args[:2] == ["app-server", "--stdio"]:
     if mode == "crash":
@@ -543,9 +544,9 @@ sys.exit(1)
 SH
 chmod +x "$stub"
 msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$out" 2>&1); c=$?
-check "--live-check succeeds against a pipelined codex app-server stub (with hooks)" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, with hooks," <<< "$msg"' "exit $c [$msg]"
+check "--live-check succeeds against a pipelined codex app-server stub (with hooks)" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.180.0-stub, with hooks," <<< "$msg"' "exit $c [$msg]"
 msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$nh" 2>&1); c=$?
-check "--live-check succeeds against a hooks-free tree" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
+check "--live-check succeeds against a hooks-free tree" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.180.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
 msg=$(CODEX_BIN="$stub" STUB_MODE=bad-ver bash "$build" --live-check "$out" 2>&1); c=$?
 check "--live-check reports stdout details on --version failure" '[ "$c" -eq 1 ] && grep -qF "version error on stdout" <<< "$msg"' "exit $c [$msg]"
 msg=$(CODEX_BIN="$stub" STUB_MODE=bad-config bash "$build" --live-check "$out" 2>&1); c=$?
@@ -559,7 +560,7 @@ check "--live-check fails when a skill is missing from discovery" '[ "$c" -eq 1 
 msg=$(CODEX_BIN="$stub" bash "$build" --live-check "$sandbox/other" 2>&1); c=$?
 check "--live-check refuses a directory this script did not build" '[ "$c" -eq 1 ] && grep -qF "is not a tree this script built" <<< "$msg"' "exit $c [$msg]"
 msg=$(CODEX_BIN="$stub" bash "$build" --verify 2>&1); c=$?
-check "--verify runs live-check on both standard and hooks-free trees when CODEX_BIN is set" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.178.0-stub, with hooks," <<< "$msg" && grep -qF "live-check ok (codex-cli 0.178.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
+check "--verify runs live-check on both standard and hooks-free trees when CODEX_BIN is set" '[ "$c" -eq 0 ] && grep -qF "live-check ok (codex-cli 0.180.0-stub, with hooks," <<< "$msg" && grep -qF "live-check ok (codex-cli 0.180.0-stub, hooks-free," <<< "$msg"' "exit $c [$msg]"
 mkdir -p "$sandbox/old-agy" && printf 'root=/tmp/x\ntarget=agy\nversion=0.1.0\n' > "$sandbox/old-agy/.kru-codex-build"
 msg=$(bash "$build" --check "$sandbox/old-agy" 2>&1); c=$?
 check "--check refuses an older non-Codex build marker" '[ "$c" -eq 1 ] && printf "%s" "$msg" | grep -q "is not a Codex tree"' "exit $c [$msg]"

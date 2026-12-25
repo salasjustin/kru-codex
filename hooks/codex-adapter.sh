@@ -5,7 +5,8 @@
 #   codex-adapter.sh <Event> <hook> [script args...]      payload on stdin, like any hook
 #
 # what changes on the way in:
-#   spawn_agent       {agent_type, message, task_name} -> the Agent call's {subagent_type, prompt, description}
+#   spawn_agent       {agent_type, message, task_name} -> the Agent call's {subagent_type, prompt, description},
+#                        under any namespace: Multi-Agent v2 names the tool `collaborationspawn_agent`
 #   a shell read of a lead, designer, brainstorm or brief SKILL.md -> a Read of that file, for
 #                        require-lead and record-read only; every other hook sees the Bash call
 #   transcript_path   -> a shadow transcript of the shape the two transcript gates scan. Codex's own
@@ -13,12 +14,19 @@
 #                        hook) writes each prompt into the shadow, a `$kru:<skill>` mention as the
 #                        command line a /kru:<skill> would have left, and `record-read` (a PostToolUse
 #                        hook on Bash) adds each skill-file read once the call has run
+# what it answers itself, because Codex differs from Claude Code there:
+#   a sealed brief    Codex encrypts a spawn's `message` on its way to the seat, so no hook can read
+#                        it, and a line added to the ciphertext would break it. check-handoff and
+#                        log-dispatch leave such a call alone, and `seat-context` (a SubagentStart
+#                        hook) hands the seat the lines check-handoff would have supplied
+#   `seat-edits`      (a PreToolUse hook on apply_patch) refuses a file edit from a seat whose tools
+#                        line has no edit tool: a Codex role cannot take a tool away or narrow the sandbox
 # what changes on the way out:
 #   an updatedInput from check-handoff gets permissionDecision "allow" beside it, which Codex
 #   requires and Claude Code does not, and its prompt goes back into spawn_agent's `message`
 #   hook messages on stdout JSON (`additionalContext`, `systemMessage`, `reason`) and stderr are
 #   rewritten from Claude Code tool/skill terms (`Read`, `Grep`, `Glob`, `Bash`, `/kru:`,
-#   `run_in_background`) to Codex 0.178 terms (`exec_command`, `apply_patch`, `$kru:`,
+#   `run_in_background`) to Codex 0.180 terms (`exec_command`, `apply_patch`, `$kru:`,
 #   `spawn_agent`, `wait_agent`)
 # everything else — exit status and every other JSON field — passes through untouched.
 # fail open: no jq, an unknown hook or an unwritable store means the hook did nothing.
@@ -53,6 +61,50 @@ if [ "$hook" = record-prompt ]; then
   exit 0
 fi
 
+# the seat file named by a payload's agent_type; empty for an agent that is not one of kru's
+seat_file() {
+  local seat
+  seat=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)
+  case "$seat" in ''|*[!a-z0-9-]*) return ;; esac
+  [ -f "$here/../agents/$seat.md" ] && printf '%s' "$here/../agents/$seat.md"
+}
+
+if [ "$hook" = seat-edits ]; then
+  [ -n "$KRU_NO_GATE" ] && exit 0
+  file=$(seat_file)
+  [ -n "$file" ] || exit 0
+  tools=$(grep -m1 '^tools:' "$file") || exit 0
+  printf '%s' "$tools" | grep -qE '\b(Edit|Write|NotebookEdit)\b' && exit 0
+  printf 'kru seat gate: %s reports and leaves the files to a builder. Put this change in your return as a finding, with the file and the fix. A report file goes through exec_command, at the path you were given.\n' "$(basename "$file" .md)" >&2
+  exit 2
+fi
+
+# ciphertext is one long token with no spaces; a brief someone wrote never is
+if [ "$hook" = check-handoff ] || [ "$hook" = log-dispatch ]; then
+  if printf '%s' "$input" | jq -e '(.tool_input.message? // "") | type == "string" and test("^gAAAA[A-Za-z0-9_=-]{40,}$")' >/dev/null 2>&1; then
+    [ -n "$sid" ] && mkdir -p "$shadow_dir" 2>/dev/null && : > "$shadow_dir/$sid.sealed" 2>/dev/null
+    exit 0
+  fi
+fi
+
+# check-handoff's supplied lines, taken from its answer to a stand-in brief that trips none of its
+# scans, so their text lives in that script alone. a readable brief already carries them
+if [ "$hook" = seat-context ]; then
+  [ -n "$sid" ] && [ -e "$shadow_dir/$sid.sealed" ] || exit 0
+  file=$(seat_file)
+  [ -n "$file" ] || exit 0
+  stand_in='read-only: brief.md'
+  printf '%s' "$input" | jq -c --arg seat "$(basename "$file" .md)" --arg p "$stand_in" '{
+      session_id, cwd, hook_event_name: "PreToolUse", tool_name: "Agent",
+      tool_input: {subagent_type: $seat, prompt: $p, description: ((.agent_id // "")[-8:])}}' 2>/dev/null |
+    bash "$here/check-handoff.sh" "$@" 2>/dev/null |
+    jq -c --arg p "$stand_in" '(.hookSpecificOutput.updatedInput.prompt // "" | ltrimstr($p) | ltrimstr("\n\n")) as $add
+      | select($add != "")
+      | {hookSpecificOutput: {hookEventName: "SubagentStart",
+          additionalContext: ("Supplied for your brief; where the brief names its own path, use that one.\n\n" + $add)}}' 2>/dev/null
+  exit 0
+fi
+
 # a shell read counts as a Read only as one command with one path, bare or in balanced quotes: no
 # separator, redirect, expansion or escape anywhere, since a false match lets a command past the gates.
 # require-lead still decides whether the path is the plugin's own contract. only require-lead and
@@ -65,7 +117,7 @@ norm=$(printf '%s' "$input" | jq -c --arg shadow "$shadow" --arg hook "$hook" '
   | ("^\\s*(cat|head|tail|nl|bat|sed -n ([0-9,]+p|\\x27[0-9,]+p\\x27|\"[0-9,]+p\"))[ \\t]+"
       + "(\\x27(?<sq>" + $quoted + $file + ")\\x27|\"(?<dq>" + $quoted + $file + ")\"|(?<bare>" + $bare + $file + "))\\s*$") as $read_re
   | ([$cmd | capture($read_re)][0]) as $read
-  | if .tool_name == "spawn_agent" then
+  | if (.tool_name // "" | endswith("spawn_agent")) then
       .tool_input = {
         subagent_type: (.tool_input.agent_type // ""),
         prompt: (.tool_input.message // ""),
