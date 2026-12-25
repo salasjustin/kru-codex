@@ -100,6 +100,7 @@ check "setup uses cross-harness .agents/ layout without Claude-only CLI commands
   grep -qF "skills/setup/references/layout.md" "$out/skills/setup/SKILL.md" \
   && grep -qF "\`codex mcp list\`" "$out/skills/setup/SKILL.md" \
   && grep -qF "24,000-byte cap" "$out/skills/setup/SKILL.md" \
+  && grep -qF "writable_roots" "$out/skills/setup/SKILL.md" \
   && grep -qF ".agents/rules/kru.md" "$out/skills/setup/references/layout.md" \
   && grep -qF "@../AGENTS.md" "$out/skills/setup/references/layout.md" \
   && grep -qF ".codex/config.toml" "$out/skills/setup/references/layout.md" \
@@ -107,6 +108,8 @@ check "setup uses cross-harness .agents/ layout without Claude-only CLI commands
   && grep -qF "harness-neutral" "$out/skills/setup/sheet.md" \
   && grep -qF "Read .agents/rules/kru.md for Kru seats, skills, MCPs, and verify gates." "$out/skills/setup/sheet.md" \
   && grep -qF "shell or runtime config" "$out/skills/setup/references/grants.md" \
+  && grep -qF "[sandbox_workspace_write]" "$out/skills/setup/references/grants.md" \
+  && ! grep -qF "additionalDirectories" "$out/skills/setup/references/grants.md" \
   && ! grep -qF "Check both." "$out/skills/setup/references/grants.md" \
   && ! grep -qF "to that \`env\`" "$out/skills/setup/references/grants.md" \
   && [ "$setup_cli_scan" -eq 1 ]
